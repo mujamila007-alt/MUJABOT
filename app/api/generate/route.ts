@@ -40,7 +40,7 @@ async function readProviderResponse(response: Response) {
 function extractImage(data: any): { data: string; mimeType: string } | null {
   const direct = data?.output_image;
   if (typeof direct?.data === "string" && direct.data.length > 0) {
-    return { data: direct.data, mimeType: direct.mime_type || "image/png" };
+    return { data: direct.data, mimeType: direct.mime_type || "image/jpeg" };
   }
 
   if (Array.isArray(data?.steps)) {
@@ -48,7 +48,7 @@ function extractImage(data: any): { data: string; mimeType: string } | null {
       if (!Array.isArray(step?.content)) continue;
       for (const item of step.content) {
         if (item?.type === "image" && typeof item.data === "string" && item.data.length > 0) {
-          return { data: item.data, mimeType: item.mime_type || "image/png" };
+          return { data: item.data, mimeType: item.mime_type || "image/jpeg" };
         }
       }
     }
@@ -113,7 +113,7 @@ export async function POST(request: NextRequest) {
           ],
           response_format: {
             type: "image",
-            mime_type: "image/png",
+            mime_type: "image/jpeg",
             aspect_ratio: ALLOWED_RATIOS.includes(aspectRatio) ? aspectRatio : "1:1",
             image_size: "1K"
           }
@@ -141,7 +141,7 @@ export async function POST(request: NextRequest) {
 
     const safeMime = ["image/png", "image/jpeg", "image/webp"].includes(generated.mimeType)
       ? generated.mimeType
-      : "image/png";
+      : "image/jpeg";
 
     return NextResponse.json(
       { imageDataUrl: `data:${safeMime};base64,${generated.data}` },
