@@ -37,13 +37,13 @@ Mode Deskripsi Gambar memakai instruksi ketat:
    ```
 
 5. Buat API key di Google AI Studio: https://aistudio.google.com/app/apikey
-6. Salin file `.env.example`, lalu ubah namanya menjadi `.env.local`.
-7. Isi API key:
+6. Buat file bernama `.env.local` di folder utama project.
+7. Isi konfigurasi berikut:
 
    ```env
    GEMINI_API_KEY=API_KEY_ANDA
-   GEMINI_VISION_MODEL=gemini-3.1-flash
-   GEMINI_IMAGE_MODEL=gemini-nano-banana-2.1
+   GEMINI_VISION_MODEL=gemini-3.8-flash
+   GEMINI_IMAGE_MODEL=gemini-3.1-flash-image
    ```
 
    Jangan membagikan API key dan jangan menuliskannya di file frontend.
@@ -73,15 +73,18 @@ npm start
 
 1. Upload project ke GitHub.
 2. Import repository tersebut di https://vercel.com
-3. Pada **Project Settings → Environment Variables**, tambahkan:
-   - `GEMINI_API_KEY`
-   - `GEMINI_VISION_MODEL` = `gemini-3.1-flash`
+3. Pada **Project Settings → Environment Variables**, pastikan variabel berikut tersedia:
+   - `GEMINI_API_KEY` = API Key dari Google AI Studio
+   - `GEMINI_VISION_MODEL` = `gemini-3.8-flash`
    - `GEMINI_IMAGE_MODEL` = `gemini-3.1-flash-image`
-4. Deploy ulang setelah environment variable disimpan.
+4. Terapkan nilai model tersebut pada Production, Preview, dan Development. Jika variabel sudah ada dengan nilai model lama, edit nilainya; jangan membuat variabel duplikat.
+5. Deploy ulang setelah environment variable disimpan. Vercel menggunakan nilai environment variable yang tersimpan, sehingga mengganti nilai default di kode saja tidak akan mengganti nilai lama di Vercel.
 
 ## Model gambar
 
-Konfigurasi bawaan menggunakan `gemini-nano-banana-2.1`, yaitu model Nano Banana 2.1 pada Gemini API. Model dapat diganti melalui `GEMINI_IMAGE_MODEL` apabila nama model pada project Google AI Studio Anda berbeda atau model baru tersedia.
+Konfigurasi bawaan menggunakan `gemini-3.1-flash-image` (Nano Banana 2). Model gambar dapat diganti melalui `GEMINI_IMAGE_MODEL` jika project Google AI Studio Anda memiliki akses ke model Nano Banana lain. Mode deskripsi menggunakan `gemini-3.8-flash` melalui Interactions API untuk pemahaman gambar.
+
+**Penting tentang biaya:** menurut tabel harga Google Gemini API, model `gemini-3.1-flash-image` tidak menyediakan Free Tier. Fitur Generate Gambar memerlukan project dengan billing/paid tier aktif. Harga standar yang tercantum untuk gambar 1K adalah sekitar US$0,067 per gambar; periksa halaman harga resmi sebelum mengaktifkan billing.
 
 Dokumentasi resmi:
 - https://ai.google.dev/gemini-api/docs/image-generation
@@ -93,3 +96,5 @@ Dokumentasi resmi:
 - Aplikasi tidak menyimpan gambar ke server secara permanen. File dikirim hanya ketika pengguna menekan tombol proses.
 - Paste clipboard bergantung pada dukungan browser dan izin clipboard.
 - Filter deskripsi dibuat konservatif untuk menegakkan aturan. Jika model tetap menghasilkan kata terlarang, aplikasi menolak hasil tersebut alih-alih menampilkan deskripsi yang melanggar.
+- Frontend membaca respons API sebagai teks terlebih dahulu agar respons non-JSON dari server tidak memunculkan error parsing seperti `Unexpected token`.
+- Kedua endpoint menggunakan batas waktu permintaan dan pesan error yang menjelaskan masalah API Key, model, kuota, atau timeout.

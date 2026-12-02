@@ -29,6 +29,30 @@ function formatSize(bytes: number) {
   return bytes < 1024 * 1024 ? `${Math.max(1, Math.round(bytes / 1024))} KB` : `${(bytes / (1024 * 1024)).toFixed(1)} MB`;
 }
 
+type ApiPayload = {
+  error?: string;
+  description?: string;
+  imageDataUrl?: string;
+};
+
+async function readApiResponse(response: Response): Promise<ApiPayload> {
+  const raw = await response.text();
+  let data: ApiPayload;
+
+  try {
+    data = raw ? (JSON.parse(raw) as ApiPayload) : {};
+  } catch {
+    const detail = raw.trim().slice(0, 400);
+    throw new Error(detail || `Server mengirim respons tidak valid (HTTP ${response.status}).`);
+  }
+
+  if (!response.ok) {
+    throw new Error(data.error || `Permintaan gagal (HTTP ${response.status}).`);
+  }
+
+  return data;
+}
+
 export default function Home() {
   const [tab, setTab] = useState<Tab>("describe");
   const [image, setImage] = useState<ImageFile | null>(null);
@@ -113,8 +137,8 @@ export default function Home() {
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ imageBase64: image.base64, mimeType: image.mimeType })
       });
-      const data = await response.json();
-      if (!response.ok) throw new Error(data.error || "Gagal membuat deskripsi.");
+      const data = await readApiResponse(response);
+      if (!data.description) throw new Error("Server tidak mengirim hasil deskripsi.");
       setDescription(data.description);
       setNotice("Deskripsi berhasil dibuat.");
     } catch (err) {
@@ -141,8 +165,8 @@ export default function Home() {
           aspectRatio: ratio
         })
       });
-      const data = await response.json();
-      if (!response.ok) throw new Error(data.error || "Gagal menghasilkan gambar.");
+      const data = await readApiResponse(response);
+      if (!data.imageDataUrl) throw new Error("Server tidak mengirim hasil gambar.");
       setGenerated(data.imageDataUrl);
       setNotice("Gambar berhasil dihasilkan.");
     } catch (err) {
