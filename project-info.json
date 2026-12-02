@@ -1,6 +1,6 @@
 {
   "project": "MUJABOT",
-  "version": "1.0.0",
+  "version": "1.1.0",
   "features": [
     "image description",
     "image-to-image generation",
@@ -12,5 +12,5 @@
     "download"
   ],
   "image_model_default": "gemini-3.1-flash-image",
-  "vision_model_default": "gemini-3.1-flash"
+  "vision_model_default": "gemini-3.8-flash"
 }
