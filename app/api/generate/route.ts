@@ -1,4 +1,5 @@
 import { NextRequest, NextResponse } from "next/server";
+import sharp from "sharp";
 
 export const runtime = "nodejs";
 export const maxDuration = 60;
@@ -6,7 +7,8 @@ export const maxDuration = 60;
 const ALLOWED_MIME = ["image/png", "image/jpeg", "image/webp"];
 const ALLOWED_RATIOS = ["1:1", "16:9", "9:16", "4:3"];
 const MAX_BASE64_LENGTH = 4_200_000;
-const DEFAULT_MODEL = "@cf/runwayml/stable-diffusion-v1-5-img2img";
+const DEFAULT_MODEL = "@cf/black-forest-labs/flux-2-klein-4b";
+const LEGACY_PRIVATE_MODEL = "@cf/runwayml/stable-diffusion-v1-5-img2img";
 const CLOUDFLARE_API_BASE = "https://api.cloudflare.com/client/v4/accounts";
 const RATE_LIMIT_WINDOW_MS = 60_000;
 const RATE_LIMIT_MAX_REQUESTS = 5;
@@ -35,13 +37,12 @@ function isRateLimited(request: NextRequest) {
 }
 
 function dimensionsForRatio(ratio: string) {
-  // SD 1.5 works best around its native 512px training resolution.
-  // Dimensions are multiples of 8 and stay within the model's documented range.
+  // FLUX.2 Klein 4B accepts output dimensions from 256 to 1920 pixels.
   switch (ratio) {
-    case "16:9": return { width: 768, height: 432 };
-    case "9:16": return { width: 432, height: 768 };
-    case "4:3": return { width: 576, height: 432 };
-    default: return { width: 512, height: 512 };
+    case "16:9": return { width: 1280, height: 720 };
+    case "9:16": return { width: 720, height: 1280 };
+    case "4:3": return { width: 1024, height: 768 };
+    default: return { width: 1024, height: 1024 };
   }
 }
 
@@ -83,7 +84,16 @@ async function readCloudflareError(response: Response) {
     return { status: 503, message: "Token Cloudflare tidak valid. Periksa CLOUDFLARE_API_TOKEN di Vercel." };
   }
   if (response.status === 403) {
-    return { status: 503, message: `Cloudflare menolak akses Workers AI. Pastikan token memiliki izin Workers AI Read/Write dan model tersedia pada akun Free. Detail: ${detail}` };
+    if (/not allowed to access this model/i.test(detail)) {
+      return {
+        status: 503,
+        message: `Model gambar yang dipilih tidak diizinkan untuk akun Cloudflare ini. MUJABOT sudah disiapkan memakai model publik ${DEFAULT_MODEL}. Perbarui CLOUDFLARE_IMAGE_MODEL di Vercel dan deploy ulang. Detail: ${detail}`
+      };
+    }
+    if (/workers paid plan/i.test(detail)) {
+      return { status: 503, message: `Model Cloudflare ini membutuhkan Workers Paid. Pilih model yang didukung Free Tier. Detail: ${detail}` };
+    }
+    return { status: 503, message: `Cloudflare menolak akses Workers AI. Periksa izin token Workers AI Read/Write dan akses model pada akun. Detail: ${detail}` };
   }
   if (response.status === 404) {
     return { status: 503, message: `Model image-to-image tidak ditemukan. Periksa CLOUDFLARE_IMAGE_MODEL. Detail: ${detail}` };
@@ -146,7 +156,12 @@ export async function POST(request: NextRequest) {
   try {
     const accountId = process.env.CLOUDFLARE_ACCOUNT_ID?.trim();
     const apiToken = process.env.CLOUDFLARE_API_TOKEN?.trim();
-    const model = (process.env.CLOUDFLARE_IMAGE_MODEL || DEFAULT_MODEL).trim();
+    const configuredModel = process.env.CLOUDFLARE_IMAGE_MODEL?.trim();
+    // Abaikan ID lama yang menyebabkan HTTP 403 (private model) agar konfigurasi
+    // Vercel yang tertinggal tidak terus memanggil model yang tidak dapat diakses.
+    const model = !configuredModel || configuredModel === LEGACY_PRIVATE_MODEL
+      ? DEFAULT_MODEL
+      : configuredModel;
 
     if (!accountId || !apiToken) {
       return NextResponse.json(
@@ -190,25 +205,41 @@ export async function POST(request: NextRequest) {
     const { width, height } = dimensionsForRatio(ALLOWED_RATIOS.includes(aspectRatio) ? aspectRatio : "1:1");
     const endpoint = `${CLOUDFLARE_API_BASE}/${encodeURIComponent(accountId)}/ai/run/${model}`;
 
+    // FLUX.2 Klein 4B requires multipart/form-data. Reference images must be
+    // smaller than 512x512, so normalize orientation and resize on the server.
+    let referenceImage: Buffer;
+    try {
+      const sourceBytes = Buffer.from(imageBase64, "base64");
+      referenceImage = await sharp(sourceBytes, { failOn: "error" })
+        .rotate()
+        .resize({ width: 511, height: 511, fit: "inside", withoutEnlargement: true })
+        .png()
+        .toBuffer();
+    } catch {
+      return NextResponse.json(
+        { error: "Gambar referensi tidak dapat dibaca. Coba unggah ulang gambar PNG, JPG, atau WEBP." },
+        { status: 400 }
+      );
+    }
+
+    const form = new FormData();
+    form.set(
+      "prompt",
+      `Use image 0 as the visual reference. Edit or recreate it according to these instructions. Preserve the main subject and important composition unless the instruction asks to change them. User instruction: ${prompt}`
+    );
+    form.set("input_image_0", new Blob([new Uint8Array(referenceImage)], { type: "image/png" }), "reference.png");
+    form.set("width", String(width));
+    form.set("height", String(height));
+
     let response: Response;
     try {
       response = await fetch(endpoint, {
         method: "POST",
         headers: {
           "Authorization": `Bearer ${apiToken}`,
-          "Content-Type": "application/json",
-          "Accept": "image/png, application/json"
+          "Accept": "application/json, image/png"
         },
-        body: JSON.stringify({
-          prompt: `Use the uploaded image as the main visual reference. Create an image-to-image result following these instructions. Preserve the main subject and important composition unless the instruction asks to change them. User instruction: ${prompt}`,
-          image_b64: imageBase64,
-          width,
-          height,
-          num_steps: 20,
-          strength: 0.7,
-          guidance: 7.5,
-          negative_prompt: "low quality, blurry, distorted, deformed, extra objects, text artifacts, watermark"
-        }),
+        body: form,
         cache: "no-store",
         signal: AbortSignal.timeout(55_000)
       });

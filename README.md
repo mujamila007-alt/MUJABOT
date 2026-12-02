@@ -2,7 +2,7 @@
 
 MUJABOT adalah aplikasi web dengan dua menu:
 1. **Deskripsi Gambar** — menghasilkan deskripsi visual dalam bahasa Indonesia menggunakan Gemini API.
-2. **Generate Gambar** — mengubah gambar referensi berdasarkan prompt menggunakan Cloudflare Workers AI (Stable Diffusion 1.5 img2img) pada kuota gratis.
+2. **Generate Gambar** — mengubah gambar referensi berdasarkan prompt menggunakan Cloudflare Workers AI (FLUX.2 Klein 4B image editing) pada kuota gratis.
 
 ## Fitur
 
@@ -49,7 +49,7 @@ Mode Deskripsi Gambar memakai instruksi khusus:
 
    CLOUDFLARE_ACCOUNT_ID=ACCOUNT_ID_CLOUDFLARE_ANDA
    CLOUDFLARE_API_TOKEN=TOKEN_WORKERS_AI_ANDA
-   CLOUDFLARE_IMAGE_MODEL=@cf/runwayml/stable-diffusion-v1-5-img2img
+   CLOUDFLARE_IMAGE_MODEL=@cf/black-forest-labs/flux-2-klein-4b
    ```
 
    Jangan membagikan API key/token dan jangan menuliskannya di file frontend.
@@ -85,20 +85,22 @@ npm start
    - `GEMINI_VISION_FALLBACK_MODEL` = `gemini-3.5-flash-lite` (opsional)
    - `CLOUDFLARE_ACCOUNT_ID` = Account ID Cloudflare
    - `CLOUDFLARE_API_TOKEN` = API Token dengan izin Workers AI Read/Write
-   - `CLOUDFLARE_IMAGE_MODEL` = `@cf/runwayml/stable-diffusion-v1-5-img2img`
+   - `CLOUDFLARE_IMAGE_MODEL` = `@cf/black-forest-labs/flux-2-klein-4b`
 4. Simpan environment variables dan deploy ulang.
 
 ## Model Generate Gambar Gratis
 
 Generate Gambar menggunakan model Cloudflare Workers AI:
 
-- Model ID: `@cf/runwayml/stable-diffusion-v1-5-img2img`.
-- Mendukung image-to-image: gambar referensi dikirim bersama prompt.
-- Parameter: prompt, gambar referensi, rasio/resolusi, strength, guidance, dan steps.
-- Rasio yang didukung UI: 1:1, 16:9, 9:16, dan 4:3.
-- Model berstatus Beta; hasilnya dapat berbeda kualitasnya dari Gemini Nano Banana.
+- Model ID: `@cf/black-forest-labs/flux-2-klein-4b`.
+- Mendukung pembuatan dan pengeditan gambar dengan hingga 4 gambar referensi.
+- API menggunakan `multipart/form-data`, bukan JSON `image_b64`.
+- Gambar referensi otomatis diputar sesuai orientasi dan diperkecil menjadi maksimal 511×511 piksel sebelum dikirim.
+- Rasio output yang didukung UI: 1:1, 16:9, 9:16, dan 4:3.
+- FLUX.2 Klein 4B menggunakan biaya dalam Neurons; Workers AI Free menyediakan alokasi gabungan 10.000 Neurons per hari. Jumlah gambar bergantung pada ukuran output dan penggunaan model lain di akun.
+- Kualitas dan karakter hasil dapat berbeda dari Gemini Nano Banana.
 - Workers AI Free memiliki alokasi 10.000 Neurons per hari untuk akun. Alokasi digunakan bersama oleh model Workers AI lain di akun dan direset setiap hari pukul 00:00 UTC. Batas aktual gambar per hari bergantung model dan parameter. Jika kuota habis, tunggu reset atau lihat dashboard Cloudflare.
-- Periksa halaman harga dan model resmi sebelum penggunaan publik: https://developers.cloudflare.com/workers-ai/platform/pricing/ dan https://developers.cloudflare.com/workers-ai/models/stable-diffusion-v1-5-img2img/.
+- Periksa halaman harga dan model resmi sebelum penggunaan publik: https://developers.cloudflare.com/workers-ai/platform/pricing/ dan https://developers.cloudflare.com/workers-ai/models/flux-2-klein-4b/.
 
 ## Catatan keamanan dan penggunaan publik
 
@@ -112,6 +114,6 @@ Generate Gambar menggunakan model Cloudflare Workers AI:
 ## Dokumentasi resmi
 
 - Cloudflare Workers AI REST API: https://developers.cloudflare.com/workers-ai/get-started/rest-api/
-- Cloudflare img2img model: https://developers.cloudflare.com/workers-ai/models/stable-diffusion-v1-5-img2img/
+- Cloudflare img2img model: https://developers.cloudflare.com/workers-ai/models/flux-2-klein-4b/
 - Cloudflare Workers AI pricing: https://developers.cloudflare.com/workers-ai/platform/pricing/
 - Gemini API: https://ai.google.dev/gemini-api/docs/get-started

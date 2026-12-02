@@ -329,7 +329,7 @@ export default function Home() {
                 {generated ? <img src={generated} alt="Hasil gambar dari MUJABOT" /> : <div className="empty-state"><div className="empty-orbit"><WandSparkles size={22} /></div><strong>Hasil kreasi tampil di sini</strong><span>Masukkan gambar dan prompt untuk memulai.</span><div className="canvas-grid" /></div>}
               </div>
               <div className="output-footer">
-                <span className="output-hint">IMAGE TO IMAGE · STABLE DIFFUSION 1.5</span>
+                <span className="output-hint">IMAGE EDITING · FLUX.2 KLEIN 4B</span>
                 <span className="secure-label"><i /> SECURE REQUEST</span>
               </div>
             </section>
