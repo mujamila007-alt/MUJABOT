@@ -19,11 +19,11 @@ MUJABOT adalah aplikasi web dengan dua menu:
 
 Mode Deskripsi Gambar memakai instruksi ketat:
 - Tidak membuat kalimat pembuka.
-- Frasa `(gambar referensi)` harus diletakkan tepat setelah subjek utama.
+- Frasa `(gambar referensi)` diutamakan jika terdengar alami, tetapi tidak menjadi syarat penolakan hasil.
 - Tidak mendeskripsikan bagian tubuh dari leher ke atas, kecuali ekspresi umum.
 - Tidak menyebut etnis/suku/ras, rambut, gaya/warna rambut, kumis, janggut/jenggot, atau detail wajah/kepala.
 - Fokus pada postur, gestur, pakaian tubuh, aktivitas, benda, latar, pencahayaan, dan komposisi.
-- Hasil diperiksa ulang oleh server. Jika masih melanggar kata terlarang atau frasa wajib tidak muncul, hasil ditolak dan pengguna diminta mencoba lagi.
+- Pemeriksaan server menerapkan larangan detail kepala/wajah hanya jika deskripsi membahas manusia. Foto ruangan, bangunan, produk, benda, hewan, dan pemandangan tidak ditolak hanya karena tidak memiliki frasa `(gambar referensi)` atau memuat kata yang kebetulan sama dengan istilah anatomi.
 
 ## Persiapan
 
@@ -105,6 +105,6 @@ Dokumentasi resmi:
 - Pemanggilan API memerlukan API key Google Gemini yang aktif dan dapat menimbulkan biaya sesuai model serta pemakaian akun.
 - Aplikasi tidak menyimpan gambar ke server secara permanen. File dikirim hanya ketika pengguna menekan tombol proses.
 - Paste clipboard bergantung pada dukungan browser dan izin clipboard.
-- Filter deskripsi dibuat konservatif untuk menegakkan aturan. Jika model tetap menghasilkan kata terlarang, aplikasi menolak hasil tersebut alih-alih menampilkan deskripsi yang melanggar.
+- Validasi deskripsi dibuat sesuai jenis subjek agar foto interior, arsitektur, produk, hewan, dan pemandangan tetap dapat diproses tanpa memaksakan aturan yang khusus untuk manusia.
 - Frontend membaca respons API sebagai teks terlebih dahulu agar respons non-JSON dari server tidak memunculkan error parsing seperti `Unexpected token`.
 - Kedua endpoint menggunakan batas waktu permintaan dan pesan error yang menjelaskan masalah API Key, model, kuota, atau timeout.

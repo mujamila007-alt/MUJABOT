@@ -1,6 +1,6 @@
 {
   "project": "MUJABOT",
-  "version": "1.1.1",
+  "version": "1.1.2",
   "features": [
     "image description",
     "image-to-image generation",
@@ -14,6 +14,7 @@
   "image_model_default": "gemini-3.1-flash-image",
   "vision_model_default": "gemini-3.8-flash",
   "vision_model_fallback": "gemini-3.5-flash-lite",
+  "description_validation": "image-type-aware; phrase is advisory, not a hard rejection rule",
   "reliability_features": [
     "exponential backoff retry",
     "automatic vision model fallback",

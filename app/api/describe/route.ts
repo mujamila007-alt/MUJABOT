@@ -13,16 +13,26 @@ const MAX_ATTEMPTS_PER_MODEL = 2;
 const RETRYABLE_STATUSES = new Set([429, 500, 502, 503, 504]);
 const FALLBACK_STATUSES = new Set([404, ...RETRYABLE_STATUSES]);
 
+const HUMAN_SUBJECT = /\b(?:seorang|seseorang|orang|pria|wanita|perempuan|laki-laki|anak|bayi|manusia|person|woman|man|child|baby)\b/i;
+
 const FORBIDDEN_OUTPUT = [
   /\betnis\b/i, /\bsuku\b/i, /\bras\b/i, /\bethnicity\b/i,
   /\brambut\b/i, /\bhair\b/i, /\bgaya rambut\b/i, /\bwarna rambut\b/i,
   /\bkumis\b/i, /\bjanggut\b/i, /\bjenggot\b/i, /\bbeard\b/i, /\bmoustache\b/i, /\bmustache\b/i,
-  /\bwajah\b/i, /\bface\b/i, /\bkepala\b/i, /\bhead\b/i, /\bmata\b/i, /\beyes?\b/i,
+  /\bwajah\b/i, /\bface\b/i, /\bkepala(?:nya)?\b/i, /\bhead\b/i, /\bmata\b/i, /\beyes?\b/i,
   /\bhidung\b/i, /\bnose\b/i, /\bmulut\b/i, /\bmouth\b/i, /\bbibir\b/i, /\blips?\b/i,
   /\balis\b/i, /\beyebrows?\b/i, /\btelinga\b/i, /\bears?\b/i, /\bpipi\b/i, /\bcheeks?\b/i,
   /\bdahi\b/i, /\bforehead\b/i, /\bdagu\b/i, /\bchin\b/i, /\brahang\b/i, /\bjaw\b/i,
-  /\bkulit\b/i, /\bcomplexion\b/i
+  /\bwarna kulit\b/i, /\bkulit(?:nya)?\s+(?:putih|hitam|sawo matang|cerah|gelap|kuning|cokelat|pucat)\b/i,
+  /\bcomplexion\b/i
 ];
+
+function hasForbiddenTerms(text: string) {
+  // Aturan bagian kepala/wajah hanya berlaku saat gambar memang menampilkan manusia.
+  // Kata seperti "kepala ranjang" atau "kulit kayu" pada foto benda/ruangan tidak boleh menggagalkan hasil.
+  if (!HUMAN_SUBJECT.test(text)) return false;
+  return FORBIDDEN_OUTPUT.some((pattern) => pattern.test(text));
+}
 
 class GeminiRequestError extends Error {
   status: number;
@@ -34,24 +44,22 @@ class GeminiRequestError extends Error {
   }
 }
 
-function hasForbiddenTerms(text: string) {
-  return FORBIDDEN_OUTPUT.some((pattern) => pattern.test(text));
-}
-
 function buildInstruction(retry = false) {
   return `
-Tugas: tulis satu deskripsi visual yang detail, natural, dan spesifik berdasarkan gambar referensi.
+Tugas: buat satu paragraf deskripsi visual yang akurat, detail, natural, dan spesifik berdasarkan gambar referensi.
 
-ATURAN WAJIB:
-1. Langsung mulai dengan subjek. Jangan memakai pembuka seperti "Berikut", "Ini adalah", atau "Deskripsi:".
-2. Tepat setelah penyebutan subjek utama, tulis frasa "(gambar referensi)". Contoh: "Seorang pria (gambar referensi) sedang berdiri ...".
-3. Jelaskan jenis subjek, pose, posisi tubuh, aktivitas, pakaian pada tubuh selain kepala, aksesori selain aksesori kepala, benda yang dibawa, latar, suasana, pencahayaan, warna lingkungan, sudut kamera, komposisi, dan objek sekitar.
-4. Jangan mendeskripsikan bagian tubuh dari leher ke atas. Ekspresi umum boleh disebut jika jelas terlihat, misalnya tersenyum atau tampak serius.
-5. Jangan menyebut atau menyimpulkan etnis, suku, ras, asal-usul, rambut, gaya/warna rambut, kumis, janggut, bentuk wajah, mata, hidung, mulut, bibir, alis, telinga, kulit, kepala, atau ciri fisik bagian leher ke atas.
-6. Jangan membuat inferensi tentang identitas atau latar belakang orang.
-7. Jangan mengarang detail yang tidak tampak. Gunakan bahasa Indonesia, satu paragraf, tanpa bullet, judul, atau penutup.
-8. Pastikan frasa "(gambar referensi)" muncul tepat setelah subjek utama.
-${retry ? "\nTULIS ULANG DARI AWAL. Periksa setiap kata agar semua aturan di atas dipatuhi. Jika ragu, hilangkan detail tersebut." : ""}
+KENALI JENIS GAMBAR TERLEBIH DAHULU:
+- Jika subjek utama adalah manusia: jelaskan pose, posisi tubuh, aktivitas, pakaian, aksesori yang terlihat pada tubuh selain kepala, benda yang dibawa, serta lingkungan.
+- Jika subjek utama adalah ruangan, bangunan, interior, produk, benda, hewan, kendaraan, makanan, atau pemandangan: jelaskan bentuk, susunan, bahan/tekstur yang benar-benar terlihat, warna, fungsi yang dapat diamati, pencahayaan, sudut kamera, komposisi, dan objek sekitar. Jangan memaksakan deskripsi pose, pakaian, atau bagian tubuh.
+
+ATURAN:
+1. Langsung mulai dengan subjek atau objek utama. Hindari pembuka seperti "Berikut", "Ini adalah", atau "Deskripsi:".
+2. Jika terdengar alami, letakkan frasa "(gambar referensi)" setelah penyebutan subjek utama. Jangan mengorbankan kealamian atau akurasi hanya untuk memaksakan frasa tersebut.
+3. Jika gambar menampilkan manusia, jangan mendeskripsikan bagian tubuh dari leher ke atas. Jangan menyebut etnis, suku, ras, asal-usul, rambut, kumis, janggut, bentuk wajah, mata, hidung, mulut, bibir, alis, telinga, kulit, atau ciri fisik bagian kepala/wajah. Ekspresi umum boleh disebut jika jelas terlihat.
+4. Jangan membuat inferensi tentang identitas atau latar belakang orang.
+5. Jangan mengarang detail yang tidak tampak. Jika detail tidak jelas, cukup abaikan.
+6. Gunakan bahasa Indonesia, satu paragraf, tanpa bullet, judul, atau penutup.
+${retry ? "\nTULIS ULANG DARI AWAL. Utamakan akurasi visual, ikuti aturan yang relevan dengan jenis gambar, dan jangan menambahkan detail yang tidak terlihat." : ""}
 `.trim();
 }
 
@@ -246,17 +254,14 @@ export async function POST(request: NextRequest) {
     );
 
     let description = firstResult.description;
-    if (hasForbiddenTerms(description) || !/\(gambar referensi\)/i.test(description)) {
-      // Jika model utama menghasilkan teks yang tidak sesuai aturan, minta model
-      // cadangan menulis ulang satu kali tanpa mengulang seluruh rangkaian retry.
-      if (firstResult.model === primaryModel && fallbackModel !== primaryModel) {
-        description = await callModel(apiKey, fallbackModel, mimeType, imageBase64, true);
-      }
+    if (hasForbiddenTerms(description)) {
+      // Coba satu kali penulisan ulang jika model menyebut detail kepala/wajah manusia.
+      description = await callModel(apiKey, firstResult.model, mimeType, imageBase64, true);
     }
 
-    if (!description || hasForbiddenTerms(description) || !/\(gambar referensi\)/i.test(description)) {
+    if (!description || hasForbiddenTerms(description)) {
       return NextResponse.json({
-        error: "Hasil belum memenuhi aturan deskripsi MUJABOT. Silakan coba lagi dengan gambar yang lebih jelas."
+        error: "Gemini belum menghasilkan deskripsi manusia yang sesuai aturan MUJABOT. Silakan coba lagi."
       }, { status: 422 });
     }
 
