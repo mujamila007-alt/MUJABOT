@@ -6,6 +6,12 @@ export const maxDuration = 60;
 const ALLOWED_MIME = ["image/png", "image/jpeg", "image/webp"];
 const MAX_BASE64_LENGTH = 4_200_000;
 const GOOGLE_INTERACTIONS_URL = "https://generativelanguage.googleapis.com/v1beta/interactions";
+const DEFAULT_PRIMARY_MODEL = "gemini-3.8-flash";
+const DEFAULT_FALLBACK_MODEL = "gemini-3.5-flash-lite";
+const MODEL_TIMEOUT_MS = 12_000;
+const MAX_ATTEMPTS_PER_MODEL = 2;
+const RETRYABLE_STATUSES = new Set([429, 500, 502, 503, 504]);
+const FALLBACK_STATUSES = new Set([404, ...RETRYABLE_STATUSES]);
 
 const FORBIDDEN_OUTPUT = [
   /\betnis\b/i, /\bsuku\b/i, /\bras\b/i, /\bethnicity\b/i,
@@ -18,11 +24,21 @@ const FORBIDDEN_OUTPUT = [
   /\bkulit\b/i, /\bcomplexion\b/i
 ];
 
+class GeminiRequestError extends Error {
+  status: number;
+
+  constructor(message: string, status: number) {
+    super(message);
+    this.name = "GeminiRequestError";
+    this.status = status;
+  }
+}
+
 function hasForbiddenTerms(text: string) {
   return FORBIDDEN_OUTPUT.some((pattern) => pattern.test(text));
 }
 
-function buildInstruction() {
+function buildInstruction(retry = false) {
   return `
 Tugas: tulis satu deskripsi visual yang detail, natural, dan spesifik berdasarkan gambar referensi.
 
@@ -35,36 +51,19 @@ ATURAN WAJIB:
 6. Jangan membuat inferensi tentang identitas atau latar belakang orang.
 7. Jangan mengarang detail yang tidak tampak. Gunakan bahasa Indonesia, satu paragraf, tanpa bullet, judul, atau penutup.
 8. Pastikan frasa "(gambar referensi)" muncul tepat setelah subjek utama.
+${retry ? "\nTULIS ULANG DARI AWAL. Periksa setiap kata agar semua aturan di atas dipatuhi. Jika ragu, hilangkan detail tersebut." : ""}
 `.trim();
 }
 
-async function readProviderResponse(response: Response) {
-  const raw = await response.text();
-  let data: any;
-  try {
-    data = raw ? JSON.parse(raw) : {};
-  } catch {
-    throw new Error(`Google Gemini mengirim respons yang bukan JSON (HTTP ${response.status}). ${raw.slice(0, 240)}`);
+function normalizeError(error: unknown): GeminiRequestError {
+  if (error instanceof GeminiRequestError) return error;
+
+  if (error instanceof Error && (error.name === "TimeoutError" || error.name === "AbortError")) {
+    return new GeminiRequestError("Permintaan ke Gemini melewati batas waktu.", 504);
   }
 
-  if (!response.ok) {
-    const detail = data?.error?.message || data?.message || raw.slice(0, 240) || "Tidak ada detail dari Google Gemini.";
-    if (response.status === 401 || response.status === 403) {
-      throw new Error(`API Key tidak valid atau belum memiliki akses ke model. Detail: ${detail}`);
-    }
-    if (response.status === 404) {
-      throw new Error(`Model Gemini tidak ditemukan atau tidak tersedia untuk API Key ini. Periksa GEMINI_VISION_MODEL. Detail: ${detail}`);
-    }
-    if (response.status === 429) {
-      throw new Error(`Batas penggunaan atau kuota Gemini tercapai. Coba lagi nanti. Detail: ${detail}`);
-    }
-    throw new Error(`Google Gemini gagal memproses gambar (HTTP ${response.status}). ${detail}`);
-  }
-
-  if (data?.status === "failed") {
-    throw new Error(data?.error?.message || data?.error || "Proses Gemini gagal.");
-  }
-  return data;
+  const message = error instanceof Error ? error.message : "Koneksi ke layanan Gemini gagal.";
+  return new GeminiRequestError(message, 502);
 }
 
 function extractText(data: any): string {
@@ -86,9 +85,132 @@ function extractText(data: any): string {
   return collected.join("\n").trim();
 }
 
+async function callModel(apiKey: string, model: string, mimeType: string, imageBase64: string, retry = false) {
+  let response: Response;
+  try {
+    response = await fetch(GOOGLE_INTERACTIONS_URL, {
+      method: "POST",
+      headers: {
+        "Content-Type": "application/json",
+        "x-goog-api-key": apiKey,
+        "Api-Revision": "2026-05-20"
+      },
+      body: JSON.stringify({
+        model,
+        // MUJABOT tidak perlu menyimpan riwayat interaksi; stateless requests
+        // juga mengurangi overhead dan membuat fallback lebih ringan.
+        store: false,
+        input: [
+          { type: "text", text: buildInstruction(retry) },
+          { type: "image", mime_type: mimeType, data: imageBase64 }
+        ]
+      }),
+      cache: "no-store",
+      signal: AbortSignal.timeout(MODEL_TIMEOUT_MS)
+    });
+  } catch (error) {
+    throw normalizeError(error);
+  }
+
+  const raw = await response.text();
+  let data: any = {};
+  try {
+    data = raw ? JSON.parse(raw) : {};
+  } catch {
+    throw new GeminiRequestError(
+      `Google Gemini mengirim respons yang tidak dapat dibaca (HTTP ${response.status}).`,
+      response.status || 502
+    );
+  }
+
+  if (!response.ok) {
+    const detail = data?.error?.message || data?.message || raw.slice(0, 240) || "Tidak ada detail dari Google Gemini.";
+    throw new GeminiRequestError(detail, response.status);
+  }
+
+  if (data?.status === "failed") {
+    const detail = typeof data?.error === "string"
+      ? data.error
+      : data?.error?.message || "Proses Gemini gagal.";
+    throw new GeminiRequestError(detail, 502);
+  }
+
+  const description = extractText(data);
+  if (!description) {
+    throw new GeminiRequestError("Gemini tidak mengembalikan teks deskripsi.", 502);
+  }
+
+  return description;
+}
+
+async function callWithRetryAndFallback(
+  apiKey: string,
+  primaryModel: string,
+  fallbackModel: string,
+  mimeType: string,
+  imageBase64: string,
+  retryInstruction = false
+): Promise<{ description: string; model: string }> {
+  const models = [...new Set([primaryModel, fallbackModel].map((model) => model.trim()).filter(Boolean))];
+  let lastError = new GeminiRequestError("Gemini belum dapat memproses gambar.", 503);
+
+  for (let modelIndex = 0; modelIndex < models.length; modelIndex++) {
+    const model = models[modelIndex];
+
+    for (let attempt = 0; attempt < MAX_ATTEMPTS_PER_MODEL; attempt++) {
+      try {
+        const description = await callModel(apiKey, model, mimeType, imageBase64, retryInstruction);
+        return { description, model };
+      } catch (error) {
+        lastError = normalizeError(error);
+        const canRetry = RETRYABLE_STATUSES.has(lastError.status);
+        const hasAnotherAttempt = attempt < MAX_ATTEMPTS_PER_MODEL - 1;
+
+        if (canRetry && hasAnotherAttempt) {
+          // Exponential backoff singkat + jitter untuk menghindari request serentak.
+          const delay = 650 * (2 ** attempt) + Math.floor(Math.random() * 350);
+          await new Promise((resolve) => setTimeout(resolve, delay));
+          continue;
+        }
+
+        const hasFallback = modelIndex < models.length - 1;
+        if (hasFallback && FALLBACK_STATUSES.has(lastError.status)) {
+          break;
+        }
+
+        throw lastError;
+      }
+    }
+  }
+
+  throw lastError;
+}
+
+function publicErrorMessage(error: GeminiRequestError) {
+  if (error.status === 503) {
+    return "Google Gemini sedang mengalami lonjakan permintaan (HTTP 503). MUJABOT sudah mencoba ulang dan beralih ke model cadangan, tetapi layanan masih sibuk. Silakan coba lagi dalam 30–60 detik.";
+  }
+  if (error.status === 429) {
+    return "Batas permintaan atau kuota Gemini sedang tercapai (HTTP 429). MUJABOT sudah mencoba model cadangan. Periksa kuota API atau coba lagi nanti.";
+  }
+  if (error.status === 504) {
+    return "Gemini terlalu lama merespons. MUJABOT sudah membatasi waktu tunggu agar proses tidak menggantung. Silakan coba lagi.";
+  }
+  if (error.status >= 500) {
+    return `Layanan Gemini belum dapat memproses gambar (HTTP ${error.status}). MUJABOT sudah mencoba ulang dan model cadangan. Silakan coba lagi nanti.`;
+  }
+  if (error.status === 404) {
+    return `Model Gemini tidak ditemukan atau tidak tersedia untuk API Key ini. Periksa nama model utama dan cadangan. Detail: ${error.message}`;
+  }
+  if (error.status === 401 || error.status === 403) {
+    return `API Key tidak valid atau belum memiliki akses ke model Gemini. Detail: ${error.message}`;
+  }
+  return error.message;
+}
+
 export async function POST(request: NextRequest) {
   try {
-    const apiKey = process.env.GEMINI_API_KEY;
+    const apiKey = process.env.GEMINI_API_KEY?.trim();
     if (!apiKey) {
       return NextResponse.json(
         { error: "API Key belum diatur. Tambahkan GEMINI_API_KEY pada Environment Variables Vercel." },
@@ -112,49 +234,41 @@ export async function POST(request: NextRequest) {
       return NextResponse.json({ error: "Ukuran gambar terlalu besar. Maksimal ukuran file adalah 3 MB." }, { status: 413 });
     }
 
-    // Gemini 3.8 Flash supports multimodal image understanding through Interactions API.
-    const model = (process.env.GEMINI_VISION_MODEL || "gemini-3.8-flash").trim();
-    let response: Response;
-    try {
-      response = await fetch(GOOGLE_INTERACTIONS_URL, {
-        method: "POST",
-        headers: {
-          "Content-Type": "application/json",
-          "x-goog-api-key": apiKey,
-          "Api-Revision": "2026-05-20"
-        },
-        body: JSON.stringify({
-          model,
-          input: [
-            { type: "text", text: buildInstruction() },
-            { type: "image", mime_type: mimeType, data: imageBase64 }
-          ]
-        }),
-        cache: "no-store",
-        signal: AbortSignal.timeout(50_000)
-      });
-    } catch (error) {
-      if (error instanceof Error && (error.name === "TimeoutError" || error.name === "AbortError")) {
-        return NextResponse.json({ error: "Waktu pemrosesan deskripsi habis. Coba lagi dengan gambar yang lebih kecil atau ulangi beberapa saat lagi." }, { status: 504 });
-      }
-      throw error;
-    }
+    const primaryModel = (process.env.GEMINI_VISION_MODEL || DEFAULT_PRIMARY_MODEL).trim();
+    const fallbackModel = (process.env.GEMINI_VISION_FALLBACK_MODEL || DEFAULT_FALLBACK_MODEL).trim();
 
-    const data = await readProviderResponse(response);
-    const description = extractText(data);
+    const firstResult = await callWithRetryAndFallback(
+      apiKey,
+      primaryModel,
+      fallbackModel,
+      mimeType,
+      imageBase64
+    );
 
-    if (!description) {
-      return NextResponse.json({ error: "Gemini tidak mengembalikan teks deskripsi. Coba lagi." }, { status: 502 });
-    }
+    let description = firstResult.description;
     if (hasForbiddenTerms(description) || !/\(gambar referensi\)/i.test(description)) {
+      // Jika model utama menghasilkan teks yang tidak sesuai aturan, minta model
+      // cadangan menulis ulang satu kali tanpa mengulang seluruh rangkaian retry.
+      if (firstResult.model === primaryModel && fallbackModel !== primaryModel) {
+        description = await callModel(apiKey, fallbackModel, mimeType, imageBase64, true);
+      }
+    }
+
+    if (!description || hasForbiddenTerms(description) || !/\(gambar referensi\)/i.test(description)) {
       return NextResponse.json({
         error: "Hasil belum memenuhi aturan deskripsi MUJABOT. Silakan coba lagi dengan gambar yang lebih jelas."
       }, { status: 422 });
     }
 
-    return NextResponse.json({ description }, { headers: { "Cache-Control": "no-store" } });
+    return NextResponse.json(
+      { description },
+      { headers: { "Cache-Control": "no-store" } }
+    );
   } catch (error) {
-    const message = error instanceof Error ? error.message : "Terjadi kesalahan saat memproses gambar.";
-    return NextResponse.json({ error: message }, { status: 500 });
+    const normalized = normalizeError(error);
+    return NextResponse.json(
+      { error: publicErrorMessage(normalized) },
+      { status: normalized.status >= 400 && normalized.status <= 599 ? normalized.status : 502 }
+    );
   }
 }

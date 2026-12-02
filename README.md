@@ -43,6 +43,7 @@ Mode Deskripsi Gambar memakai instruksi ketat:
    ```env
    GEMINI_API_KEY=API_KEY_ANDA
    GEMINI_VISION_MODEL=gemini-3.8-flash
+   GEMINI_VISION_FALLBACK_MODEL=gemini-3.5-flash-lite
    GEMINI_IMAGE_MODEL=gemini-3.1-flash-image
    ```
 
@@ -76,9 +77,18 @@ npm start
 3. Pada **Project Settings → Environment Variables**, pastikan variabel berikut tersedia:
    - `GEMINI_API_KEY` = API Key dari Google AI Studio
    - `GEMINI_VISION_MODEL` = `gemini-3.8-flash`
+   - `GEMINI_VISION_FALLBACK_MODEL` = `gemini-3.5-flash-lite` (opsional; default ini sudah tersedia di kode)
    - `GEMINI_IMAGE_MODEL` = `gemini-3.1-flash-image`
 4. Terapkan nilai model tersebut pada Production, Preview, dan Development. Jika variabel sudah ada dengan nilai model lama, edit nilainya; jangan membuat variabel duplikat.
 5. Deploy ulang setelah environment variable disimpan. Vercel menggunakan nilai environment variable yang tersimpan, sehingga mengganti nilai default di kode saja tidak akan mengganti nilai lama di Vercel.
+
+## Ketahanan API Deskripsi Gambar
+
+- Model utama: `gemini-3.8-flash`.
+- Model cadangan otomatis: `gemini-3.5-flash-lite`.
+- Jika Gemini mengembalikan HTTP 429/5xx atau model utama tidak tersedia, MUJABOT mencoba ulang dengan jeda bertahap lalu beralih ke model cadangan.
+- Permintaan deskripsi bersifat stateless (`store: false`) karena aplikasi tidak membutuhkan riwayat percakapan.
+- Model cadangan dapat diubah melalui `GEMINI_VISION_FALLBACK_MODEL`.
 
 ## Model gambar
 
