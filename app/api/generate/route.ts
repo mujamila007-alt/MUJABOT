@@ -6,63 +6,159 @@ export const maxDuration = 60;
 const ALLOWED_MIME = ["image/png", "image/jpeg", "image/webp"];
 const ALLOWED_RATIOS = ["1:1", "16:9", "9:16", "4:3"];
 const MAX_BASE64_LENGTH = 4_200_000;
-const GOOGLE_INTERACTIONS_URL = "https://generativelanguage.googleapis.com/v1beta/interactions";
+const DEFAULT_MODEL = "@cf/runwayml/stable-diffusion-v1-5-img2img";
+const CLOUDFLARE_API_BASE = "https://api.cloudflare.com/client/v4/accounts";
+const RATE_LIMIT_WINDOW_MS = 60_000;
+const RATE_LIMIT_MAX_REQUESTS = 5;
+const requestBuckets = new Map<string, { count: number; resetAt: number }>();
 
-async function readProviderResponse(response: Response) {
-  const raw = await response.text();
-  let data: any;
-  try {
-    data = raw ? JSON.parse(raw) : {};
-  } catch {
-    throw new Error(`Google Gemini mengirim respons yang bukan JSON (HTTP ${response.status}). ${raw.slice(0, 240)}`);
+// Best-effort per-instance limit to discourage accidental rapid repeat requests.
+// For a public launch, combine this with Turnstile and a shared rate-limit store.
+function isRateLimited(request: NextRequest) {
+  const forwardedFor = request.headers.get("x-forwarded-for");
+  const ip = forwardedFor?.split(",")[0]?.trim() || request.headers.get("x-real-ip") || "unknown";
+  const now = Date.now();
+  if (requestBuckets.size > 5000) {
+    for (const [key, value] of requestBuckets) {
+      if (now >= value.resetAt) requestBuckets.delete(key);
+    }
   }
+  const bucket = requestBuckets.get(ip);
 
-  if (!response.ok) {
-    const detail = data?.error?.message || data?.message || raw.slice(0, 240) || "Tidak ada detail dari Google Gemini.";
-    if (response.status === 401 || response.status === 403) {
-      throw new Error(`API Key tidak valid atau belum memiliki akses ke model gambar. Detail: ${detail}`);
-    }
-    if (response.status === 404) {
-      throw new Error(`Model Nano Banana tidak ditemukan atau tidak tersedia untuk API Key ini. Periksa GEMINI_IMAGE_MODEL. Detail: ${detail}`);
-    }
-    if (response.status === 429) {
-      throw new Error(`Batas penggunaan atau kuota Gemini tercapai. Coba lagi nanti. Detail: ${detail}`);
-    }
-    throw new Error(`Nano Banana gagal menghasilkan gambar (HTTP ${response.status}). ${detail}`);
+  if (!bucket || now >= bucket.resetAt) {
+    requestBuckets.set(ip, { count: 1, resetAt: now + RATE_LIMIT_WINDOW_MS });
+    return false;
   }
-
-  if (data?.status === "failed") {
-    throw new Error(data?.error?.message || data?.error || "Proses Nano Banana gagal.");
-  }
-  return data;
+  if (bucket.count >= RATE_LIMIT_MAX_REQUESTS) return true;
+  bucket.count += 1;
+  return false;
 }
 
-function extractImage(data: any): { data: string; mimeType: string } | null {
-  const direct = data?.output_image;
-  if (typeof direct?.data === "string" && direct.data.length > 0) {
-    return { data: direct.data, mimeType: direct.mime_type || "image/jpeg" };
+function dimensionsForRatio(ratio: string) {
+  // SD 1.5 works best around its native 512px training resolution.
+  // Dimensions are multiples of 8 and stay within the model's documented range.
+  switch (ratio) {
+    case "16:9": return { width: 768, height: 432 };
+    case "9:16": return { width: 432, height: 768 };
+    case "4:3": return { width: 576, height: 432 };
+    default: return { width: 512, height: 512 };
+  }
+}
+
+function detectImageMime(bytes: Buffer, fallback = "image/png") {
+  if (bytes.length >= 8 && bytes.subarray(0, 8).equals(Buffer.from([137, 80, 78, 71, 13, 10, 26, 10]))) {
+    return "image/png";
+  }
+  if (bytes.length >= 3 && bytes[0] === 0xff && bytes[1] === 0xd8 && bytes[2] === 0xff) {
+    return "image/jpeg";
+  }
+  if (bytes.length >= 12 && bytes.toString("ascii", 0, 4) === "RIFF" && bytes.toString("ascii", 8, 12) === "WEBP") {
+    return "image/webp";
+  }
+  return fallback;
+}
+
+function extractBase64(value: unknown): string | null {
+  if (typeof value !== "string" || !value.trim()) return null;
+  const trimmed = value.trim();
+  const match = trimmed.match(/^data:image\/(?:png|jpeg|jpg|webp);base64,([\s\S]+)$/i);
+  const base64 = match ? match[1] : trimmed;
+  return /^[A-Za-z0-9+/]+={0,2}$/.test(base64) ? base64 : null;
+}
+
+async function readCloudflareError(response: Response) {
+  const raw = await response.text();
+  let detail = raw.slice(0, 500);
+  try {
+    const payload = raw ? JSON.parse(raw) : {};
+    const errors = Array.isArray(payload?.errors)
+      ? payload.errors.map((item: any) => item?.message).filter(Boolean).join("; ")
+      : "";
+    detail = errors || payload?.error?.message || payload?.message || detail;
+  } catch {
+    // Keep the provider's plain-text error when it is not JSON.
   }
 
-  if (Array.isArray(data?.steps)) {
-    for (const step of data.steps) {
-      if (!Array.isArray(step?.content)) continue;
-      for (const item of step.content) {
-        if (item?.type === "image" && typeof item.data === "string" && item.data.length > 0) {
-          return { data: item.data, mimeType: item.mime_type || "image/jpeg" };
-        }
-      }
+  if (response.status === 401) {
+    return { status: 503, message: "Token Cloudflare tidak valid. Periksa CLOUDFLARE_API_TOKEN di Vercel." };
+  }
+  if (response.status === 403) {
+    return { status: 503, message: `Cloudflare menolak akses Workers AI. Pastikan token memiliki izin Workers AI Read/Write dan model tersedia pada akun Free. Detail: ${detail}` };
+  }
+  if (response.status === 404) {
+    return { status: 503, message: `Model image-to-image tidak ditemukan. Periksa CLOUDFLARE_IMAGE_MODEL. Detail: ${detail}` };
+  }
+  if (response.status === 429) {
+    return { status: 429, message: `Batas penggunaan Cloudflare Workers AI tercapai. Coba lagi setelah kuota harian direset atau periksa dashboard Cloudflare. Detail: ${detail}` };
+  }
+  if (response.status >= 500) {
+    return { status: 502, message: `Layanan gambar Cloudflare sedang bermasalah. Coba lagi beberapa saat. Detail: ${detail}` };
+  }
+  return { status: 502, message: `Cloudflare gagal memproses gambar (HTTP ${response.status}). ${detail}` };
+}
+
+async function extractCloudflareImage(response: Response): Promise<{ data: string; mimeType: string } | null> {
+  const contentType = (response.headers.get("content-type") || "").toLowerCase();
+  const bytes = Buffer.from(await response.arrayBuffer());
+  if (!bytes.length) return null;
+
+  // Image models normally return raw image bytes. Detect the file signature as
+  // well, in case an intermediary labels the response as application/json.
+  const detectedMime = detectImageMime(bytes, "application/octet-stream");
+  if (contentType.startsWith("image/") || contentType === "application/octet-stream" || detectedMime !== "application/octet-stream") {
+    const mimeType = detectedMime !== "application/octet-stream"
+      ? detectedMime
+      : (contentType.startsWith("image/") ? contentType.split(";")[0] : "image/png");
+    return { data: bytes.toString("base64"), mimeType };
+  }
+
+  // Also accept the JSON envelope used by some Cloudflare API response paths.
+  let payload: any;
+  try {
+    payload = JSON.parse(bytes.toString("utf8"));
+  } catch {
+    return null;
+  }
+
+  const candidates = [
+    payload?.result,
+    payload?.result?.image,
+    payload?.result?.output,
+    payload?.image,
+    payload?.output,
+  ];
+  for (const candidate of candidates) {
+    const base64 = extractBase64(candidate);
+    if (base64) {
+      const imageBytes = Buffer.from(base64, "base64");
+      return { data: base64, mimeType: detectImageMime(imageBytes, "image/png") };
     }
   }
+  const errors = Array.isArray(payload?.errors)
+    ? payload.errors.map((item: any) => item?.message).filter(Boolean).join("; ")
+    : "";
+  if (errors) throw new Error(errors);
+
   return null;
 }
 
 export async function POST(request: NextRequest) {
   try {
-    const apiKey = process.env.GEMINI_API_KEY;
-    if (!apiKey) {
+    const accountId = process.env.CLOUDFLARE_ACCOUNT_ID?.trim();
+    const apiToken = process.env.CLOUDFLARE_API_TOKEN?.trim();
+    const model = (process.env.CLOUDFLARE_IMAGE_MODEL || DEFAULT_MODEL).trim();
+
+    if (!accountId || !apiToken) {
       return NextResponse.json(
-        { error: "API Key belum diatur. Tambahkan GEMINI_API_KEY pada Environment Variables Vercel." },
-        { status: 500 }
+        { error: "Generate gambar gratis belum dikonfigurasi. Tambahkan CLOUDFLARE_ACCOUNT_ID dan CLOUDFLARE_API_TOKEN pada Environment Variables Vercel." },
+        { status: 503 }
+      );
+    }
+
+    if (isRateLimited(request)) {
+      return NextResponse.json(
+        { error: "Terlalu banyak permintaan generate dari jaringan ini. Tunggu sekitar satu menit sebelum mencoba lagi." },
+        { status: 429, headers: { "Retry-After": "60" } }
       );
     }
 
@@ -73,12 +169,12 @@ export async function POST(request: NextRequest) {
       return NextResponse.json({ error: "Format permintaan tidak valid." }, { status: 400 });
     }
 
-    const imageBase64 = String(body?.imageBase64 || "");
+    const imageBase64 = String(body?.imageBase64 || "").replace(/^data:image\/(?:png|jpeg|jpg|webp);base64,/i, "");
     const mimeType = String(body?.mimeType || "").toLowerCase();
     const prompt = String(body?.prompt || "").trim();
     const aspectRatio = String(body?.aspectRatio || "1:1");
 
-    if (!imageBase64 || !ALLOWED_MIME.includes(mimeType)) {
+    if (!imageBase64 || !ALLOWED_MIME.includes(mimeType) || !/^[A-Za-z0-9+/]+={0,2}$/.test(imageBase64)) {
       return NextResponse.json({ error: "Gambar referensi tidak valid. Gunakan PNG, JPG, atau WEBP." }, { status: 400 });
     }
     if (imageBase64.length > MAX_BASE64_LENGTH) {
@@ -91,60 +187,57 @@ export async function POST(request: NextRequest) {
       return NextResponse.json({ error: "Prompt maksimal 1.200 karakter." }, { status: 400 });
     }
 
-    // Nano Banana 2 is officially exposed as gemini-3.1-flash-image.
-    const model = (process.env.GEMINI_IMAGE_MODEL || "gemini-3.1-flash-image").trim();
+    const { width, height } = dimensionsForRatio(ALLOWED_RATIOS.includes(aspectRatio) ? aspectRatio : "1:1");
+    const endpoint = `${CLOUDFLARE_API_BASE}/${encodeURIComponent(accountId)}/ai/run/${model}`;
+
     let response: Response;
     try {
-      response = await fetch(GOOGLE_INTERACTIONS_URL, {
+      response = await fetch(endpoint, {
         method: "POST",
         headers: {
+          "Authorization": `Bearer ${apiToken}`,
           "Content-Type": "application/json",
-          "x-goog-api-key": apiKey,
-          "Api-Revision": "2026-05-20"
+          "Accept": "image/png, application/json"
         },
         body: JSON.stringify({
-          model,
-          input: [
-            {
-              type: "text",
-              text: `Gunakan gambar yang saya unggah sebagai gambar referensi utama. Buat hasil image-to-image berdasarkan instruksi berikut. Pertahankan elemen yang tidak diminta untuk diubah. Instruksi: ${prompt}`
-            },
-            { type: "image", mime_type: mimeType, data: imageBase64 }
-          ],
-          response_format: {
-            type: "image",
-            mime_type: "image/jpeg",
-            aspect_ratio: ALLOWED_RATIOS.includes(aspectRatio) ? aspectRatio : "1:1",
-            image_size: "1K"
-          }
+          prompt: `Use the uploaded image as the main visual reference. Create an image-to-image result following these instructions. Preserve the main subject and important composition unless the instruction asks to change them. User instruction: ${prompt}`,
+          image_b64: imageBase64,
+          width,
+          height,
+          num_steps: 20,
+          strength: 0.7,
+          guidance: 7.5,
+          negative_prompt: "low quality, blurry, distorted, deformed, extra objects, text artifacts, watermark"
         }),
         cache: "no-store",
         signal: AbortSignal.timeout(55_000)
       });
     } catch (error) {
       if (error instanceof Error && (error.name === "TimeoutError" || error.name === "AbortError")) {
-        return NextResponse.json({ error: "Waktu pembuatan gambar habis. Coba lagi atau gunakan prompt yang lebih sederhana." }, { status: 504 });
+        return NextResponse.json({ error: "Pembuatan gambar membutuhkan waktu terlalu lama. Coba lagi dengan prompt atau gambar yang lebih sederhana." }, { status: 504 });
       }
       throw error;
     }
 
-    const data = await readProviderResponse(response);
-    const generated = extractImage(data);
-    if (!generated) {
-      const outputText = typeof data?.output_text === "string" ? data.output_text : "";
-      return NextResponse.json({
-        error: outputText
-          ? `Nano Banana tidak mengembalikan gambar. Respons model: ${outputText.slice(0, 300)}`
-          : "Respons Nano Banana tidak berisi gambar. Periksa akses model pada API Key atau coba ubah prompt."
-      }, { status: 502 });
+    if (!response.ok) {
+      const providerError = await readCloudflareError(response);
+      return NextResponse.json({ error: providerError.message }, { status: providerError.status });
     }
 
-    const safeMime = ["image/png", "image/jpeg", "image/webp"].includes(generated.mimeType)
-      ? generated.mimeType
-      : "image/jpeg";
+    let generated: { data: string; mimeType: string } | null;
+    try {
+      generated = await extractCloudflareImage(response);
+    } catch (error) {
+      const detail = error instanceof Error ? error.message : "Respons tidak dapat dibaca.";
+      return NextResponse.json({ error: `Cloudflare mengembalikan error saat membuat gambar. ${detail}` }, { status: 502 });
+    }
+
+    if (!generated || generated.data.length < 1000) {
+      return NextResponse.json({ error: "Model gambar tidak mengembalikan file gambar yang valid. Coba ulangi dengan prompt yang lebih sederhana." }, { status: 502 });
+    }
 
     return NextResponse.json(
-      { imageDataUrl: `data:${safeMime};base64,${generated.data}` },
+      { imageDataUrl: `data:${generated.mimeType};base64,${generated.data}` },
       { headers: { "Cache-Control": "no-store" } }
     );
   } catch (error) {

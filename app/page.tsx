@@ -312,9 +312,9 @@ export default function Home() {
                 </div>
               </div>
               <button className="primary-button" onClick={generate} disabled={busy || !image || !prompt.trim()}>
-                {busy ? <><LoaderCircle className="spin" size={17} /> Generating...</> : <><Zap size={17} /> Generate dengan Nano Banana <ArrowUpRight size={15} /></>}
+                {busy ? <><LoaderCircle className="spin" size={17} /> Generating...</> : <><Zap size={17} /> Generate Gambar Gratis <ArrowUpRight size={15} /></>}
               </button>
-              <div className="model-note"><span className="model-pulse" /> POWERED BY GOOGLE NANO BANANA</div>
+              <div className="model-note"><span className="model-pulse" /> POWERED BY CLOUDFLARE WORKERS AI · FREE TIER</div>
             </section>
 
             <section className="panel output-panel generation-output">
@@ -329,7 +329,7 @@ export default function Home() {
                 {generated ? <img src={generated} alt="Hasil gambar dari MUJABOT" /> : <div className="empty-state"><div className="empty-orbit"><WandSparkles size={22} /></div><strong>Hasil kreasi tampil di sini</strong><span>Masukkan gambar dan prompt untuk memulai.</span><div className="canvas-grid" /></div>}
               </div>
               <div className="output-footer">
-                <span className="output-hint">IMAGE TO IMAGE · NANO BANANA</span>
+                <span className="output-hint">IMAGE TO IMAGE · STABLE DIFFUSION 1.5</span>
                 <span className="secure-label"><i /> SECURE REQUEST</span>
               </div>
             </section>

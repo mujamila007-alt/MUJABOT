@@ -1,8 +1,8 @@
 # MUJABOT — AI Image Studio
 
 MUJABOT adalah aplikasi web dengan dua menu:
-1. **Deskripsi Gambar** — menghasilkan deskripsi visual dalam bahasa Indonesia.
-2. **Generate Gambar** — membuat gambar baru dari gambar referensi + prompt menggunakan model gambar Nano Banana dari Google Gemini.
+1. **Deskripsi Gambar** — menghasilkan deskripsi visual dalam bahasa Indonesia menggunakan Gemini API.
+2. **Generate Gambar** — mengubah gambar referensi berdasarkan prompt menggunakan Cloudflare Workers AI (Stable Diffusion 1.5 img2img) pada kuota gratis.
 
 ## Fitur
 
@@ -14,40 +14,45 @@ MUJABOT adalah aplikasi web dengan dua menu:
 - Salin hasil deskripsi.
 - Preview dan download hasil gambar.
 - API key disimpan di server melalui environment variable, bukan di browser.
+- Generate gambar image-to-image tidak lagi memakai Gemini Nano Banana sehingga tidak bergantung pada kuota image generation Gemini Free Tier.
+- Pembatasan sementara hingga 5 permintaan per menit per alamat IP per instance untuk mengurangi spam (best-effort, bukan rate limit terdistribusi).
 
 ## Aturan khusus deskripsi MUJABOT
 
-Mode Deskripsi Gambar memakai instruksi ketat:
+Mode Deskripsi Gambar memakai instruksi khusus:
 - Tidak membuat kalimat pembuka.
 - Frasa `(gambar referensi)` diutamakan jika terdengar alami, tetapi tidak menjadi syarat penolakan hasil.
 - Tidak mendeskripsikan bagian tubuh dari leher ke atas, kecuali ekspresi umum.
 - Tidak menyebut etnis/suku/ras, rambut, gaya/warna rambut, kumis, janggut/jenggot, atau detail wajah/kepala.
 - Fokus pada postur, gestur, pakaian tubuh, aktivitas, benda, latar, pencahayaan, dan komposisi.
-- Pemeriksaan server menerapkan larangan detail kepala/wajah hanya jika deskripsi membahas manusia. Foto ruangan, bangunan, produk, benda, hewan, dan pemandangan tidak ditolak hanya karena tidak memiliki frasa `(gambar referensi)` atau memuat kata yang kebetulan sama dengan istilah anatomi.
+- Pemeriksaan deskripsi mengikuti jenis subjek agar foto ruangan, bangunan, produk, benda, hewan, dan pemandangan tetap dapat diproses.
 
 ## Persiapan
 
 1. Instal **Node.js versi LTS** dari https://nodejs.org
 2. Ekstrak ZIP ini.
-3. Buka folder `MUJABOT` di VS Code.
+3. Buka folder `MUJABOT-main` di VS Code.
 4. Buka Terminal di VS Code, jalankan:
 
    ```bash
    npm install
    ```
 
-5. Buat API key di Google AI Studio: https://aistudio.google.com/app/apikey
-6. Buat file bernama `.env.local` di folder utama project.
-7. Isi konfigurasi berikut:
+5. Buat API key Gemini untuk fitur deskripsi gambar: https://aistudio.google.com/app/apikey
+6. Buat akun Cloudflare, buka Workers AI, lalu pilih **Use REST API** untuk membuat Workers AI API Token dan menyalin Account ID. Panduan resmi: https://developers.cloudflare.com/workers-ai/get-started/rest-api/
+7. Buat file bernama `.env.local` di folder utama project dan isi:
 
    ```env
-   GEMINI_API_KEY=API_KEY_ANDA
+   GEMINI_API_KEY=API_KEY_GEMINI_ANDA
    GEMINI_VISION_MODEL=gemini-3.8-flash
    GEMINI_VISION_FALLBACK_MODEL=gemini-3.5-flash-lite
-   GEMINI_IMAGE_MODEL=gemini-3.1-flash-image
+
+   CLOUDFLARE_ACCOUNT_ID=ACCOUNT_ID_CLOUDFLARE_ANDA
+   CLOUDFLARE_API_TOKEN=TOKEN_WORKERS_AI_ANDA
+   CLOUDFLARE_IMAGE_MODEL=@cf/runwayml/stable-diffusion-v1-5-img2img
    ```
 
-   Jangan membagikan API key dan jangan menuliskannya di file frontend.
+   Jangan membagikan API key/token dan jangan menuliskannya di file frontend.
 
 ## Menjalankan aplikasi
 
@@ -72,39 +77,41 @@ npm start
 
 ## Deploy ke Vercel
 
-1. Upload project ke GitHub.
+1. Upload project ke GitHub atau unggah source code yang telah diperbarui.
 2. Import repository tersebut di https://vercel.com
-3. Pada **Project Settings → Environment Variables**, pastikan variabel berikut tersedia:
-   - `GEMINI_API_KEY` = API Key dari Google AI Studio
+3. Pada **Project Settings → Environment Variables**, pastikan variabel berikut tersedia pada Production, Preview, dan Development:
+   - `GEMINI_API_KEY` = API Key dari Google AI Studio (untuk deskripsi gambar)
    - `GEMINI_VISION_MODEL` = `gemini-3.8-flash`
-   - `GEMINI_VISION_FALLBACK_MODEL` = `gemini-3.5-flash-lite` (opsional; default ini sudah tersedia di kode)
-   - `GEMINI_IMAGE_MODEL` = `gemini-3.1-flash-image`
-4. Terapkan nilai model tersebut pada Production, Preview, dan Development. Jika variabel sudah ada dengan nilai model lama, edit nilainya; jangan membuat variabel duplikat.
-5. Deploy ulang setelah environment variable disimpan. Vercel menggunakan nilai environment variable yang tersimpan, sehingga mengganti nilai default di kode saja tidak akan mengganti nilai lama di Vercel.
+   - `GEMINI_VISION_FALLBACK_MODEL` = `gemini-3.5-flash-lite` (opsional)
+   - `CLOUDFLARE_ACCOUNT_ID` = Account ID Cloudflare
+   - `CLOUDFLARE_API_TOKEN` = API Token dengan izin Workers AI Read/Write
+   - `CLOUDFLARE_IMAGE_MODEL` = `@cf/runwayml/stable-diffusion-v1-5-img2img`
+4. Simpan environment variables dan deploy ulang.
 
-## Ketahanan API Deskripsi Gambar
+## Model Generate Gambar Gratis
 
-- Model utama: `gemini-3.8-flash`.
-- Model cadangan otomatis: `gemini-3.5-flash-lite`.
-- Jika Gemini mengembalikan HTTP 429/5xx atau model utama tidak tersedia, MUJABOT mencoba ulang dengan jeda bertahap lalu beralih ke model cadangan.
-- Permintaan deskripsi bersifat stateless (`store: false`) karena aplikasi tidak membutuhkan riwayat percakapan.
-- Model cadangan dapat diubah melalui `GEMINI_VISION_FALLBACK_MODEL`.
+Generate Gambar menggunakan model Cloudflare Workers AI:
 
-## Model gambar
+- Model ID: `@cf/runwayml/stable-diffusion-v1-5-img2img`.
+- Mendukung image-to-image: gambar referensi dikirim bersama prompt.
+- Parameter: prompt, gambar referensi, rasio/resolusi, strength, guidance, dan steps.
+- Rasio yang didukung UI: 1:1, 16:9, 9:16, dan 4:3.
+- Model berstatus Beta; hasilnya dapat berbeda kualitasnya dari Gemini Nano Banana.
+- Workers AI Free memiliki alokasi 10.000 Neurons per hari untuk akun. Alokasi digunakan bersama oleh model Workers AI lain di akun dan direset setiap hari pukul 00:00 UTC. Batas aktual gambar per hari bergantung model dan parameter. Jika kuota habis, tunggu reset atau lihat dashboard Cloudflare.
+- Periksa halaman harga dan model resmi sebelum penggunaan publik: https://developers.cloudflare.com/workers-ai/platform/pricing/ dan https://developers.cloudflare.com/workers-ai/models/stable-diffusion-v1-5-img2img/.
 
-Konfigurasi bawaan menggunakan `gemini-3.1-flash-image` (Nano Banana 2). Model gambar dapat diganti melalui `GEMINI_IMAGE_MODEL` jika project Google AI Studio Anda memiliki akses ke model Nano Banana lain. Mode deskripsi menggunakan `gemini-3.8-flash` melalui Interactions API untuk pemahaman gambar.
+## Catatan keamanan dan penggunaan publik
 
-**Penting tentang biaya:** menurut tabel harga Google Gemini API, model `gemini-3.1-flash-image` tidak menyediakan Free Tier. Fitur Generate Gambar memerlukan project dengan billing/paid tier aktif. Harga standar yang tercantum untuk gambar 1K adalah sekitar US$0,067 per gambar; periksa halaman harga resmi sebelum mengaktifkan billing.
-
-Dokumentasi resmi:
-- https://ai.google.dev/gemini-api/docs/image-generation
-- https://ai.google.dev/gemini-api/docs/get-started
-
-## Catatan penting
-
-- Pemanggilan API memerlukan API key Google Gemini yang aktif dan dapat menimbulkan biaya sesuai model serta pemakaian akun.
+- Token Cloudflare dan API key Gemini hanya disimpan di environment variables server Vercel.
+- Jangan menaruh token di `app/page.tsx`, source HTML, atau GitHub.
+- Endpoint generate publik menggunakan kuota Workers AI akun pemilik. Kode memiliki rate limit sementara per instance, tetapi serverless dapat berjalan pada beberapa instance. Untuk peluncuran publik, tambahkan verifikasi Turnstile dan rate limit terpusat agar pihak lain tidak menghabiskan kuota harian.
 - Aplikasi tidak menyimpan gambar ke server secara permanen. File dikirim hanya ketika pengguna menekan tombol proses.
 - Paste clipboard bergantung pada dukungan browser dan izin clipboard.
-- Validasi deskripsi dibuat sesuai jenis subjek agar foto interior, arsitektur, produk, hewan, dan pemandangan tetap dapat diproses tanpa memaksakan aturan yang khusus untuk manusia.
-- Frontend membaca respons API sebagai teks terlebih dahulu agar respons non-JSON dari server tidak memunculkan error parsing seperti `Unexpected token`.
-- Kedua endpoint menggunakan batas waktu permintaan dan pesan error yang menjelaskan masalah API Key, model, kuota, atau timeout.
+- Frontend membaca respons API sebagai teks terlebih dahulu agar respons non-JSON dari server tidak memunculkan error parsing.
+
+## Dokumentasi resmi
+
+- Cloudflare Workers AI REST API: https://developers.cloudflare.com/workers-ai/get-started/rest-api/
+- Cloudflare img2img model: https://developers.cloudflare.com/workers-ai/models/stable-diffusion-v1-5-img2img/
+- Cloudflare Workers AI pricing: https://developers.cloudflare.com/workers-ai/platform/pricing/
+- Gemini API: https://ai.google.dev/gemini-api/docs/get-started
