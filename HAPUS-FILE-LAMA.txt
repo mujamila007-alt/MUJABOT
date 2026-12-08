@@ -1,0 +1,8 @@
+WAJIB HAPUS dari repository GitHub:
+api/image/generate.js
+api/image/huggingface.js
+api/image/nexrouter.js
+api/image/poll.js
+api/image/providers.js
+
+Jangan hapus api/image.js (file baru).

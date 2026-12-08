@@ -1,119 +1,91 @@
-# MUJABOT — AI Image Studio
+# MUJABOT — Mujahiid | MujaBot
 
-MUJABOT adalah aplikasi web dengan dua menu:
-1. **Deskripsi Gambar** — menghasilkan deskripsi visual dalam bahasa Indonesia menggunakan Gemini API.
-2. **Generate Gambar** — mengubah gambar referensi berdasarkan prompt menggunakan Cloudflare Workers AI (FLUX.2 Klein 4B image editing) pada kuota gratis.
+Aplikasi SPA React + Vite untuk deskripsi gambar, generasi gambar, multi-angle pose, dan text-to-speech dengan tema Dark Liquid Glass.
 
 ## Fitur
 
-- Tema gelap dengan aksen hijau neon dan layout responsif.
-- Upload gambar melalui tombol pilih file.
-- Drag and drop gambar ke area upload.
-- Paste gambar langsung dari clipboard menggunakan `Ctrl + V` / `Cmd + V` saat halaman aktif.
-- Format gambar: PNG, JPG/JPEG, WEBP. Batas ukuran: 3 MB agar sesuai dengan batas payload standar Vercel Functions.
-- Salin hasil deskripsi.
-- Preview dan download hasil gambar.
-- API key disimpan di server melalui environment variable, bukan di browser.
-- Generate gambar image-to-image tidak lagi memakai Gemini Nano Banana sehingga tidak bergantung pada kuota image generation Gemini Free Tier.
-- Pembatasan sementara hingga 5 permintaan per menit per alamat IP per instance untuk mengurangi spam (best-effort, bukan rate limit terdistribusi).
+- App Deskripsi: ekstraksi prompt visual dari gambar menggunakan Gemini 3.1 Flash-Lite.
+- App Generate Gambar: multi-provider image-to-image / text-to-image dengan fal.ai FLUX.3 Klein, Replicate FLUX Schnell / Kontext Pro, Hugging Face FLUX, NexRouter Images API, atau Gemini 3.1 Flash Image / Gemini 3 Pro Image.
+- App Studio Pose: perencanaan prompt JSON menggunakan Gemini 3.1 Flash-Lite lalu pembuatan beberapa pose paralel dengan provider gambar pilihan, regenerasi per kartu, lightbox, dan ekspor ZIP.
+- App TTS: Gemini 3.1 Flash TTS Preview ke WAV dan ElevenLabs ke MP3, plus voice manager.
+- Input gambar universal: file picker, drag & drop, dan paste dari clipboard.
+- API Settings, status API, toast, localStorage, retry/backoff, serta mode embed `?embed=1`.
 
-## Aturan khusus deskripsi MUJABOT
+## Menjalankan di komputer
 
-Mode Deskripsi Gambar memakai instruksi khusus:
-- Tidak membuat kalimat pembuka.
-- Frasa `(gambar referensi)` diutamakan jika terdengar alami, tetapi tidak menjadi syarat penolakan hasil.
-- Tidak mendeskripsikan bagian tubuh dari leher ke atas, kecuali ekspresi umum.
-- Tidak menyebut etnis/suku/ras, rambut, gaya/warna rambut, kumis, janggut/jenggot, atau detail wajah/kepala.
-- Fokus pada postur, gestur, pakaian tubuh, aktivitas, benda, latar, pencahayaan, dan komposisi.
-- Pemeriksaan deskripsi mengikuti jenis subjek agar foto ruangan, bangunan, produk, benda, hewan, dan pemandangan tetap dapat diproses.
-
-## Persiapan
-
-1. Instal **Node.js versi LTS** dari https://nodejs.org
-2. Ekstrak ZIP ini.
-3. Buka folder `MUJABOT-main` di VS Code.
-4. Buka Terminal di VS Code, jalankan:
+1. Install Node.js versi 20 atau lebih baru.
+2. Ekstrak ZIP proyek ini.
+3. Buka folder `mujabot` di Terminal / Command Prompt.
+4. Jalankan:
 
    ```bash
    npm install
+   npm run dev
    ```
 
-5. Buat API key Gemini untuk fitur deskripsi gambar: https://aistudio.google.com/app/apikey
-6. Buat akun Cloudflare, buka Workers AI, lalu pilih **Use REST API** untuk membuat Workers AI API Token dan menyalin Account ID. Panduan resmi: https://developers.cloudflare.com/workers-ai/get-started/rest-api/
-7. Buat file bernama `.env.local` di folder utama project dan isi:
-
-   ```env
-   GEMINI_API_KEY=API_KEY_GEMINI_ANDA
-   GEMINI_VISION_MODEL=gemini-3.8-flash
-   GEMINI_VISION_FALLBACK_MODEL=gemini-3.5-flash-lite
-
-   CLOUDFLARE_ACCOUNT_ID=ACCOUNT_ID_CLOUDFLARE_ANDA
-   CLOUDFLARE_API_TOKEN=TOKEN_WORKERS_AI_ANDA
-   CLOUDFLARE_IMAGE_MODEL=@cf/black-forest-labs/flux-2-klein-4b
-   ```
-
-   Jangan membagikan API key/token dan jangan menuliskannya di file frontend.
-
-## Menjalankan aplikasi
-
-Di Terminal VS Code:
-
-```bash
-npm run dev
-```
-
-Buka browser ke:
-
-```text
-http://localhost:3000
-```
-
-## Build untuk produksi
-
-```bash
-npm run build
-npm start
-```
+5. Buka alamat lokal yang ditampilkan Vite (biasanya `http://localhost:5173`).
+6. Klik **API Settings**, masukkan Gemini dan ElevenLabs API Key milik sendiri, lalu simpan.
+7. Untuk menjalankan API image provider secara lokal, gunakan `vercel dev` setelah menjalankan `vercel link` dan menambahkan secret di `.env.local`. `npm run dev` hanya menjalankan frontend Vite.
 
 ## Deploy ke Vercel
 
-1. Upload project ke GitHub atau unggah source code yang telah diperbarui.
-2. Import repository tersebut di https://vercel.com
-3. Pada **Project Settings → Environment Variables**, pastikan variabel berikut tersedia pada Production, Preview, dan Development:
-   - `GEMINI_API_KEY` = API Key dari Google AI Studio (untuk deskripsi gambar)
-   - `GEMINI_VISION_MODEL` = `gemini-3.8-flash`
-   - `GEMINI_VISION_FALLBACK_MODEL` = `gemini-3.5-flash-lite` (opsional)
-   - `CLOUDFLARE_ACCOUNT_ID` = Account ID Cloudflare
-   - `CLOUDFLARE_API_TOKEN` = API Token dengan izin Workers AI Read/Write
-   - `CLOUDFLARE_IMAGE_MODEL` = `@cf/black-forest-labs/flux-2-klein-4b`
-4. Simpan environment variables dan deploy ulang.
+1. Buat repository baru di GitHub, misalnya `MUJABOT`.
+2. Upload seluruh isi folder proyek ini ke repository tersebut (bukan folder ZIP-nya).
+3. Di Vercel pilih **Add New → Project**, lalu impor repository GitHub.
+4. Framework akan terdeteksi sebagai **Vite**. Build command: `npm run build`; output directory: `dist`.
+5. Klik **Deploy**. Setiap push ke branch production akan memicu deployment berikutnya.
 
-## Model Generate Gambar Gratis
+Untuk mengaktifkan provider gambar, tambahkan secret berikut di Vercel → Project → Settings → Environment Variables, lalu redeploy:
 
-Generate Gambar menggunakan model Cloudflare Workers AI:
+   - `FAL_KEY` untuk fal.ai
+   - `REPLICATE_API_TOKEN` untuk Replicate
+   - `HUGGINGFACE_API_TOKEN` untuk Hugging Face
+   - `NEXROUTER_API_KEY` untuk NexRouter
 
-- Model ID: `@cf/black-forest-labs/flux-2-klein-4b`.
-- Mendukung pembuatan dan pengeditan gambar dengan hingga 4 gambar referensi.
-- API menggunakan `multipart/form-data`, bukan JSON `image_b64`.
-- Gambar referensi otomatis diputar sesuai orientasi dan diperkecil menjadi maksimal 511×511 piksel sebelum dikirim.
-- Rasio output yang didukung UI: 1:1, 16:9, 9:16, dan 4:3.
-- FLUX.2 Klein 4B menggunakan biaya dalam Neurons; Workers AI Free menyediakan alokasi gabungan 10.000 Neurons per hari. Jumlah gambar bergantung pada ukuran output dan penggunaan model lain di akun.
-- Kualitas dan karakter hasil dapat berbeda dari Gemini Nano Banana.
-- Workers AI Free memiliki alokasi 10.000 Neurons per hari untuk akun. Alokasi digunakan bersama oleh model Workers AI lain di akun dan direset setiap hari pukul 00:00 UTC. Batas aktual gambar per hari bergantung model dan parameter. Jika kuota habis, tunggu reset atau lihat dashboard Cloudflare.
-- Periksa halaman harga dan model resmi sebelum penggunaan publik: https://developers.cloudflare.com/workers-ai/platform/pricing/ dan https://developers.cloudflare.com/workers-ai/models/flux-2-klein-4b/.
+   Gemini untuk analisis/deskripsi dan TTS masih menggunakan key yang diisi pada API Settings browser. fal.ai, Replicate, Hugging Face, dan NexRouter dipanggil melalui Vercel Functions agar secret provider gambar tidak terekspos di browser.
 
-## Catatan keamanan dan penggunaan publik
+## NexRouter
 
-- Token Cloudflare dan API key Gemini hanya disimpan di environment variables server Vercel.
-- Jangan menaruh token di `app/page.tsx`, source HTML, atau GitHub.
-- Endpoint generate publik menggunakan kuota Workers AI akun pemilik. Kode memiliki rate limit sementara per instance, tetapi serverless dapat berjalan pada beberapa instance. Untuk peluncuran publik, tambahkan verifikasi Turnstile dan rate limit terpusat agar pihak lain tidak menghabiskan kuota harian.
-- Aplikasi tidak menyimpan gambar ke server secara permanen. File dikirim hanya ketika pengguna menekan tombol proses.
-- Paste clipboard bergantung pada dukungan browser dan izin clipboard.
-- Frontend membaca respons API sebagai teks terlebih dahulu agar respons non-JSON dari server tidak memunculkan error parsing.
+1. Tambahkan `NEXROUTER_API_KEY` pada Vercel → Project → Settings → Environment Variables untuk Production, Preview, dan Development sesuai kebutuhan.
+2. Redeploy project agar Vercel Functions membaca secret terbaru.
+3. Buka App Generate Gambar atau App Studio Pose, pilih provider NexRouter, lalu masukkan ID model gambar dari katalog NexRouter. Jika endpoint katalog dapat diakses, ID model yang cocok akan muncul sebagai saran pada input.
+4. MUJABOT memanggil `https://api.nexrouter.ai/v1/images/generations` untuk text-to-image dan `/v1/images/edits` untuk gambar referensi. Tidak semua model yang tampil di katalog mendukung kedua endpoint; pilih model dengan dukungan Images.
+5. Label `KEY SET` pada API Status berarti secret ditemukan di Environment Variables, bukan bukti bahwa token, saldo, atau model tertentu sudah teruji.
 
-## Dokumentasi resmi
+## Mode embed
 
-- Cloudflare Workers AI REST API: https://developers.cloudflare.com/workers-ai/get-started/rest-api/
-- Cloudflare img2img model: https://developers.cloudflare.com/workers-ai/models/flux-2-klein-4b/
-- Cloudflare Workers AI pricing: https://developers.cloudflare.com/workers-ai/platform/pricing/
-- Gemini API: https://ai.google.dev/gemini-api/docs/get-started
+Tambahkan `?embed=1` pada URL untuk tampilan embed yang lebih ringkas. Contoh:
+
+```html
+<iframe src="https://domain-mujabot-anda.vercel.app/?embed=1" title="MUJABOT" width="100%" height="900" style="border:0;border-radius:24px;overflow:hidden"></iframe>
+```
+
+Gunakan `?embed=1&tab=generate` untuk membuka tab Generate Gambar saat embed. Nilai tab yang didukung: `description`, `generate`, `pose`, `tts`.
+
+## Catatan keamanan API Key
+
+Gemini dan ElevenLabs pada modul yang sudah ada masih mengikuti mode koneksi langsung dari browser: API Key disimpan pada `localStorage` browser dengan key `gemini_api_key` dan `elevenlabs_api_key`, kemudian dipakai oleh browser untuk menghubungi provider. Ini praktis untuk aplikasi pribadi, tetapi **bukan penyimpanan rahasia yang aman untuk situs publik**. API Key dapat terlihat oleh pemilik browser melalui DevTools / request jaringan dan dapat diakses skrip yang berjalan pada origin yang sama. Jangan gunakan API Key dengan izin luas atau saldo besar. Untuk layanan publik multi-pengguna, pindahkan panggilan provider ke backend/serverless proxy dan simpan secret hanya di environment server.
+
+ElevenLabs sendiri menyarankan agar API Key tidak diekspos pada kode sisi klien. Karena mode direct-client diminta untuk versi ini, gunakan key dengan scope dan kuota terbatas.
+
+## Model dan kompatibilitas
+
+- Deskripsi, planning pose & AI Auto-Write: `gemini-3.1-flash-lite`.
+- Gemini Generate Gambar: `gemini-3.1-flash-image-preview` atau `gemini-3-pro-image-preview`.
+- fal.ai: `blackforestlabs/flux-3/klein` (otomatis memilih text-to-image atau edit-image).
+- Replicate: `black-forest-labs/flux-schnell` (text-to-image) dan `black-forest-labs/flux-kontext-pro` (image-to-image).
+- NexRouter: model gambar dipilih menggunakan ID dari katalog akun NexRouter; MUJABOT memakai `/v1/images/generations` untuk text-to-image dan `/v1/images/edits` untuk foto referensi.
+- Gemini TTS: `gemini-3.1-flash-tts-preview`.
+- ElevenLabs: `eleven_multilingual_v2` ke output `mp3_44100_128`.
+
+Ketersediaan model, akses API, kuota, dan biaya mengikuti akun serta kebijakan provider dan dapat berubah. Periksa halaman harga/model resmi sebelum menjalankan batch besar.
+
+
+## Nexabot (v1.4.1)
+
+Lihat [`PANDUAN-AKTIVASI-NEXABOT.md`](./PANDUAN-AKTIVASI-NEXABOT.md) untuk menambahkan `NEXA_API_KEY` di Vercel, menggunakan Nano Banana Pro 2.1 untuk gambar, dan Omni Flash 1.2 untuk video.
+
+## Perbaikan v1.4.3
+
+- Memperbaiki error `compressReferenceImage is not defined` pada mode Start Frame to Video dan Ingredients to Video.
+- Menambahkan kompresi gambar referensi di browser sebelum request dikirim ke Nexabot, dengan batas aman untuk payload API.
