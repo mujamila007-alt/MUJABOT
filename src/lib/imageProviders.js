@@ -12,29 +12,57 @@ function loadImage(dataUrl) {
 }
 
 export async function compressReferenceImage(image) {
-  if (!image?.dataUrl) return null;
+  if (!image?.dataUrl || typeof image.dataUrl !== 'string') return null;
+
   const source = await loadImage(image.dataUrl);
-  let maxSide = 1280;
-  let quality = 0.82;
-  let result = '';
-  for (let attempt = 0; attempt < 6; attempt += 1) {
-    const ratio = Math.min(1, maxSide / Math.max(source.naturalWidth, source.naturalHeight));
-    const width = Math.max(1, Math.round(source.naturalWidth * ratio));
-    const height = Math.max(1, Math.round(source.naturalHeight * ratio));
+  const sourceWidth = source.naturalWidth || source.width;
+  const sourceHeight = source.naturalHeight || source.height;
+  if (!sourceWidth || !sourceHeight) {
+    throw new Error('Dimensi gambar referensi tidak valid.');
+  }
+
+  const maxDataUrlChars = 1_400_000;
+  const maxBlobBytes = Math.floor((maxDataUrlChars - 64) * 3 / 4);
+  let maxDimension = Math.min(1600, Math.max(sourceWidth, sourceHeight));
+
+  for (let resizeAttempt = 0; resizeAttempt < 7; resizeAttempt += 1) {
+    const scale = Math.min(1, maxDimension / Math.max(sourceWidth, sourceHeight));
+    const width = Math.max(1, Math.round(sourceWidth * scale));
+    const height = Math.max(1, Math.round(sourceHeight * scale));
     const canvas = document.createElement('canvas');
     canvas.width = width;
     canvas.height = height;
     const context = canvas.getContext('2d', { alpha: false });
+    if (!context) {
+      throw new Error('Browser tidak mendukung kompresi gambar. Coba gunakan browser terbaru.');
+    }
+
+    // Flatten transparent images onto white before JPEG encoding.
     context.fillStyle = '#ffffff';
     context.fillRect(0, 0, width, height);
     context.drawImage(source, 0, 0, width, height);
-    result = canvas.toDataURL('image/jpeg', quality);
-    if (result.length <= 1_100_000) return result;
-    if (attempt >= 2) maxSide = Math.max(640, Math.round(maxSide * 0.82));
-    quality = Math.max(0.48, quality - 0.08);
+
+    for (const quality of [0.86, 0.78, 0.70, 0.62, 0.54]) {
+      const blob = await new Promise((resolve) => canvas.toBlob(resolve, 'image/jpeg', quality));
+      if (!blob) throw new Error('Gagal mengompres gambar referensi. Coba unggah gambar lain.');
+      if (blob.size > maxBlobBytes) continue;
+
+      const dataUrl = await new Promise((resolve, reject) => {
+        const reader = new FileReader();
+        reader.onload = () => resolve(reader.result);
+        reader.onerror = () => reject(new Error('Gagal menyiapkan gambar referensi.'));
+        reader.readAsDataURL(blob);
+      });
+
+      if (typeof dataUrl === 'string' && dataUrl.length <= maxDataUrlChars) {
+        return dataUrl;
+      }
+    }
+
+    maxDimension = Math.max(480, Math.floor(maxDimension * 0.82));
   }
-  if (result.length > 1_500_000) throw new Error('Ukuran gambar referensi masih terlalu besar. Coba gambar dengan resolusi lebih kecil.');
-  return result;
+
+  throw new Error('Gambar referensi masih terlalu besar setelah kompresi. Pilih gambar dengan resolusi lebih rendah.');
 }
 
 async function readResponse(response) {

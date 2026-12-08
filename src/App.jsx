@@ -12,7 +12,7 @@ import {
   generateGeminiSpeech, generateImage, planPoses, testElevenLabsKey, testGeminiKey,
 } from './lib/gemini.js';
 import { createObjectUrl, downloadBlob, pcmToWavBlob, revokeObjectUrl } from './lib/audio.js';
-import { generateImageWithProvider } from './lib/imageProviders.js';
+import { compressReferenceImage as compressReferenceImageForVideo, generateImageWithProvider } from './lib/imageProviders.js';
 
 const STORAGE = {
   gemini: 'gemini_api_key',
@@ -116,72 +116,6 @@ function imageFromFile(file) {
   });
 }
 
-
-// Compress the reference image before sending it to the Vercel video endpoint.
-// The backend accepts at most 1.5 million data-URL characters, so keep a
-// safety margin while retaining enough detail for the video model.
-async function compressReferenceImage(image) {
-  if (!image?.dataUrl || typeof image.dataUrl !== 'string') {
-    throw new Error('Gambar referensi tidak ditemukan. Unggah ulang gambar Anda.');
-  }
-
-  const source = await new Promise((resolve, reject) => {
-    const element = new Image();
-    element.onload = () => resolve(element);
-    element.onerror = () => reject(new Error('Gambar referensi tidak dapat dibaca. Coba unggah ulang dalam format JPG, PNG, atau WEBP.'));
-    element.src = image.dataUrl;
-  });
-
-  const sourceWidth = source.naturalWidth || source.width;
-  const sourceHeight = source.naturalHeight || source.height;
-  if (!sourceWidth || !sourceHeight) {
-    throw new Error('Dimensi gambar referensi tidak valid.');
-  }
-
-  const canvas = document.createElement('canvas');
-  const context = canvas.getContext('2d', { alpha: false });
-  if (!context) throw new Error('Browser tidak mendukung kompresi gambar. Coba gunakan browser terbaru.');
-
-  const maxDataUrlChars = 1_400_000;
-  const maxBlobBytes = Math.floor((maxDataUrlChars - 64) * 3 / 4);
-  let maxDimension = Math.min(1600, Math.max(sourceWidth, sourceHeight));
-
-  for (let resizeAttempt = 0; resizeAttempt < 7; resizeAttempt += 1) {
-    const scale = Math.min(1, maxDimension / Math.max(sourceWidth, sourceHeight));
-    const width = Math.max(1, Math.round(sourceWidth * scale));
-    const height = Math.max(1, Math.round(sourceHeight * scale));
-    canvas.width = width;
-    canvas.height = height;
-
-    // JPEG has no alpha channel; use a neutral white canvas for transparent PNGs.
-    context.fillStyle = '#ffffff';
-    context.fillRect(0, 0, width, height);
-    context.drawImage(source, 0, 0, width, height);
-
-    for (const quality of [0.86, 0.78, 0.70, 0.62, 0.54]) {
-      const blob = await new Promise((resolve) => canvas.toBlob(resolve, 'image/jpeg', quality));
-      if (!blob) throw new Error('Gagal mengompres gambar referensi. Coba unggah gambar lain.');
-
-      if (blob.size <= maxBlobBytes) {
-        const dataUrl = await new Promise((resolve, reject) => {
-          const reader = new FileReader();
-          reader.onload = () => resolve(reader.result);
-          reader.onerror = () => reject(new Error('Gagal menyiapkan gambar referensi untuk video.'));
-          reader.readAsDataURL(blob);
-        });
-
-        if (typeof dataUrl !== 'string' || dataUrl.length > maxDataUrlChars) {
-          continue;
-        }
-        return dataUrl;
-      }
-    }
-
-    maxDimension = Math.max(480, Math.floor(maxDimension * 0.82));
-  }
-
-  throw new Error('Gambar referensi masih terlalu besar setelah kompresi. Pilih gambar dengan resolusi lebih rendah.');
-}
 
 function downloadDataUrl(dataUrl, filename) {
   const [meta, base64] = dataUrl.split(',');
@@ -732,7 +666,7 @@ function ModuleGenerateVideo({ providerStatus = {}, health = {}, setHealth, toas
     setJobId('');
     setJobError('');
     try {
-      const imageDataUrl = mode === 't2v' ? null : await compressReferenceImage(reference);
+      const imageDataUrl = mode === 't2v' ? null : await compressReferenceImageForVideo(reference);
       const response = await fetch('/api/nexabot/video', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
@@ -1028,7 +962,7 @@ export default function App() {
           <aside className={`glass-sidebar fixed inset-y-3 left-3 z-[60] flex w-[min(300px,calc(100vw-24px))] flex-col rounded-[28px] p-5 transition-transform duration-300 md:sticky md:top-4 md:mx-4 md:my-4 md:h-[calc(100vh-32px)] md:w-72 md:shrink-0 md:translate-x-0 ${sidebarOpen ? 'translate-x-0' : '-translate-x-[120%]'}`}>
             <div className="flex items-center justify-between"><div className="flex items-center gap-3"><div className="brand-mark flex h-12 w-12 items-center justify-center rounded-[17px] text-white"><Volume2 size={23} /></div><div><div className="font-display text-[22px] font-extrabold tracking-tight text-white">MUJA<span className="text-lime-300">BOT</span></div><div className="text-[10px] tracking-[.11em] text-white/40">Mujahiid | MujaBot</div></div></div><button onClick={() => setSidebarOpen(false)} className="rounded-xl p-2 text-white/40 hover:bg-white/10 md:hidden"><X size={18} /></button></div>
             <div className="mt-10"><div className="mb-3 px-2 text-[9px] font-extrabold uppercase tracking-[.22em] text-white/30">Workspace</div><nav className="flex flex-col gap-2">{NAV_ITEMS.map((item) => { const Icon = item.icon; return <button key={item.id} onClick={() => switchTab(item.id)} className={`nav-item ${activeTab === item.id ? 'active' : ''}`}><Icon size={19} className={activeTab === item.id ? 'text-emerald-200' : 'text-white/45'} /><span className="flex-1"><span className="block">{item.label}</span><span className={`mt-0.5 block text-[10px] font-normal ${activeTab === item.id ? 'text-emerald-100/55' : 'text-white/30'}`}>{item.subtitle}</span></span><span className="nav-dot" /></button>; })}</nav></div>
-            <div className="mt-auto space-y-3 pt-8"><div className="rounded-[20px] border border-white/10 bg-black/20 p-3.5"><div className="mb-3 flex items-center justify-between"><span className="text-[10px] font-bold uppercase tracking-[.15em] text-white/40">API Status</span><span className="flex items-center gap-1.5 text-[9px] font-bold text-white/35"><span className="h-1.5 w-1.5 rounded-full bg-emerald-300" /> CLIENT + SERVER</span></div><div className="space-y-2"><div className="flex items-center justify-between"><span className="flex items-center gap-2 text-xs text-white/65"><Sparkles size={13} /> Gemini</span><span className={`flex items-center gap-1 text-[10px] font-bold ${geminiReady ? 'text-emerald-200' : 'text-amber-200/75'}`}><span className={`h-1.5 w-1.5 rounded-full ${geminiReady ? 'bg-emerald-300' : 'bg-amber-300'}`} />{geminiReady ? 'ACTIVE' : 'NOT SET'}</span></div><div className="flex items-center justify-between"><span className="flex items-center gap-2 text-xs text-white/65"><AudioLines size={13} /> ElevenLabs</span><span className={`flex items-center gap-1 text-[10px] font-bold ${elevenReady ? 'text-emerald-200' : 'text-amber-200/75'}`}><span className={`h-1.5 w-1.5 rounded-full ${elevenReady ? 'bg-emerald-300' : 'bg-amber-300'}`} />{elevenReady ? 'ACTIVE' : 'NOT SET'}</span></div><div className="flex items-center justify-between"><span className="flex items-center gap-2 text-xs text-white/65"><ImagePlus size={13} /> fal.ai</span><span className={`text-[10px] font-bold ${providerStatus.fal ? 'text-emerald-200' : 'text-amber-200/75'}`}>{providerStatus.fal ? 'KEY SET' : 'NOT SET'}</span></div><div className="flex items-center justify-between"><span className="flex items-center gap-2 text-xs text-white/65"><ImagePlus size={13} /> Replicate</span><span className={`text-[10px] font-bold ${providerStatus.replicate ? 'text-emerald-200' : 'text-amber-200/75'}`}>{providerStatus.replicate ? 'KEY SET' : 'NOT SET'}</span></div><div className="flex items-center justify-between"><span className="flex items-center gap-2 text-xs text-white/65"><ImagePlus size={13} /> Hugging Face</span><span className={`text-[10px] font-bold ${providerStatus.huggingface ? 'text-emerald-200' : 'text-amber-200/75'}`}>{providerStatus.huggingface ? 'TOKEN SET' : 'NOT SET'}</span></div><div className="flex items-center justify-between"><span className="flex items-center gap-2 text-xs text-white/65"><Zap size={13} /> NexRouter</span><span className={`text-[10px] font-bold ${providerStatus.nexrouter ? 'text-emerald-200' : 'text-amber-200/75'}`}>{providerStatus.nexrouter ? 'KEY SET' : 'NOT SET'}</span></div><div className="flex items-center justify-between"><span className="flex items-center gap-2 text-xs text-white/65"><Video size={13} /> Nexabot</span><span className={`text-[10px] font-bold ${nexabotHealth.reachable ? 'text-emerald-200' : providerStatus.nexabot ? 'text-lime-200' : 'text-amber-200/75'}`}>{nexabotHealth.reachable ? 'KEY VALID' : providerStatus.nexabot ? 'KEY SET' : 'NOT SET'}</span></div></div></div><button onClick={() => setSettingsOpen(true)} className="glass-button w-full justify-start !rounded-2xl !py-3"><Settings size={16} /> API Settings <KeyRound size={14} className="ml-auto text-white/35" /></button><div className="px-2 pt-1 text-center text-[9px] text-white/25">MUJABOT STUDIO · v1.4.3</div></div>
+            <div className="mt-auto space-y-3 pt-8"><div className="rounded-[20px] border border-white/10 bg-black/20 p-3.5"><div className="mb-3 flex items-center justify-between"><span className="text-[10px] font-bold uppercase tracking-[.15em] text-white/40">API Status</span><span className="flex items-center gap-1.5 text-[9px] font-bold text-white/35"><span className="h-1.5 w-1.5 rounded-full bg-emerald-300" /> CLIENT + SERVER</span></div><div className="space-y-2"><div className="flex items-center justify-between"><span className="flex items-center gap-2 text-xs text-white/65"><Sparkles size={13} /> Gemini</span><span className={`flex items-center gap-1 text-[10px] font-bold ${geminiReady ? 'text-emerald-200' : 'text-amber-200/75'}`}><span className={`h-1.5 w-1.5 rounded-full ${geminiReady ? 'bg-emerald-300' : 'bg-amber-300'}`} />{geminiReady ? 'ACTIVE' : 'NOT SET'}</span></div><div className="flex items-center justify-between"><span className="flex items-center gap-2 text-xs text-white/65"><AudioLines size={13} /> ElevenLabs</span><span className={`flex items-center gap-1 text-[10px] font-bold ${elevenReady ? 'text-emerald-200' : 'text-amber-200/75'}`}><span className={`h-1.5 w-1.5 rounded-full ${elevenReady ? 'bg-emerald-300' : 'bg-amber-300'}`} />{elevenReady ? 'ACTIVE' : 'NOT SET'}</span></div><div className="flex items-center justify-between"><span className="flex items-center gap-2 text-xs text-white/65"><ImagePlus size={13} /> fal.ai</span><span className={`text-[10px] font-bold ${providerStatus.fal ? 'text-emerald-200' : 'text-amber-200/75'}`}>{providerStatus.fal ? 'KEY SET' : 'NOT SET'}</span></div><div className="flex items-center justify-between"><span className="flex items-center gap-2 text-xs text-white/65"><ImagePlus size={13} /> Replicate</span><span className={`text-[10px] font-bold ${providerStatus.replicate ? 'text-emerald-200' : 'text-amber-200/75'}`}>{providerStatus.replicate ? 'KEY SET' : 'NOT SET'}</span></div><div className="flex items-center justify-between"><span className="flex items-center gap-2 text-xs text-white/65"><ImagePlus size={13} /> Hugging Face</span><span className={`text-[10px] font-bold ${providerStatus.huggingface ? 'text-emerald-200' : 'text-amber-200/75'}`}>{providerStatus.huggingface ? 'TOKEN SET' : 'NOT SET'}</span></div><div className="flex items-center justify-between"><span className="flex items-center gap-2 text-xs text-white/65"><Zap size={13} /> NexRouter</span><span className={`text-[10px] font-bold ${providerStatus.nexrouter ? 'text-emerald-200' : 'text-amber-200/75'}`}>{providerStatus.nexrouter ? 'KEY SET' : 'NOT SET'}</span></div><div className="flex items-center justify-between"><span className="flex items-center gap-2 text-xs text-white/65"><Video size={13} /> Nexabot</span><span className={`text-[10px] font-bold ${nexabotHealth.reachable ? 'text-emerald-200' : providerStatus.nexabot ? 'text-lime-200' : 'text-amber-200/75'}`}>{nexabotHealth.reachable ? 'KEY VALID' : providerStatus.nexabot ? 'KEY SET' : 'NOT SET'}</span></div></div></div><button onClick={() => setSettingsOpen(true)} className="glass-button w-full justify-start !rounded-2xl !py-3"><Settings size={16} /> API Settings <KeyRound size={14} className="ml-auto text-white/35" /></button><div className="px-2 pt-1 text-center text-[9px] text-white/25">MUJABOT STUDIO · v1.4.4</div></div>
           </aside>
         </>}
 

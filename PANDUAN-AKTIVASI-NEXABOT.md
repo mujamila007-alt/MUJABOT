@@ -112,3 +112,8 @@ Status ini tidak membuat generate gambar/video dan tidak memotong kredit.
 ## Remove Watermark
 
 Dokumentasi publik Nexabot yang diberikan berisi 18 endpoint dan tidak mencantumkan endpoint remove-watermark. Tombol Remove Watermark pada dashboard Nexabot belum tersedia sebagai endpoint REST publik pada dokumentasi tersebut. MUJABOT menandainya sebagai belum tersedia; jangan menganggap endpoint download biasa menghapus watermark. Untuk fitur yang benar-benar bekerja, diperlukan endpoint resmi Nexabot atau integrasi layanan remover pihak ketiga yang disetujui pengguna.
+
+
+## Catatan perbaikan v1.4.4
+
+Video menggunakan helper kompresi gambar yang diimpor secara eksplisit dari `src/lib/imageProviders.js`. Setelah memperbarui source di GitHub, pastikan deployment terbaru Vercel menampilkan versi `v1.4.4` di footer aplikasi. Jika masih menampilkan versi lama, deployment belum menggunakan source terbaru atau browser masih menyimpan cache; lakukan hard refresh setelah deployment berstatus Ready.

@@ -1,6 +1,6 @@
 {
   "project": "MUJABOT",
-  "version": "1.2.0",
+  "version": "1.4.4",
   "features": [
     "image description",
     "image-to-image generation",
@@ -9,7 +9,10 @@
     "clipboard paste",
     "copy",
     "preview",
-    "download"
+    "download",
+    "multi-angle pose studio",
+    "Nexabot asynchronous video generation",
+    "reference-image compression before video requests"
   ],
   "image_model_default": "@cf/runwayml/stable-diffusion-v1-5-img2img",
   "vision_model_default": "gemini-3.8-flash",
