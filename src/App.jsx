@@ -466,7 +466,7 @@ function ModuleGenerate({ image, setImage, prompt, setPrompt, apiKey, toast, pro
   );
 }
 
-function ModulePose({ image, setImage, apiKey, noxbaiModel, toast, provider, setProvider, model, setModel, providerStatus, nexrouterModels }) {
+function ModulePose({ image, setImage, apiKey, noxbaiKey, noxbaiModel, toast, provider, setProvider, model, setModel, providerStatus, nexrouterModels }) {
   const [count, setCount] = useState(4);
   const [scene, setScene] = useState('');
   const [planning, setPlanning] = useState(false);
@@ -502,7 +502,7 @@ function ModulePose({ image, setImage, apiKey, noxbaiModel, toast, provider, set
 
   const startStudio = async () => {
     if (!image) return toast('Masukkan gambar referensi terlebih dahulu.', 'error');
-    if (!apiKey) return toast('Noxbai API Key diperlukan untuk merencanakan variasi pose. Isi melalui API Settings.', 'error');
+    if (!noxbaiKey) return toast('Noxbai API Key diperlukan untuk merencanakan variasi pose. Isi melalui API Settings.', 'error');
     if (provider !== 'gemini' && !providerStatus?.[provider]) return toast(`${PROVIDER_LABELS[provider] || provider} belum dipasang di Vercel Environment Variables.`, 'error');
     if (provider === 'nexrouter' && !model?.trim()) return toast('Masukkan ID model gambar NexRouter terlebih dahulu.', 'error');
     if (provider === 'replicate' && model !== 'black-forest-labs/flux-kontext-pro') return toast('Studio Pose membutuhkan model image-to-image. Pilih FLUX Kontext Pro di Replicate.', 'error');
@@ -510,7 +510,7 @@ function ModulePose({ image, setImage, apiKey, noxbaiModel, toast, provider, set
     if (provider === 'nexabot' && model !== 'nano_banana_pro_2_1') return toast('Studio Pose membutuhkan foto referensi. Pilih Nano Banana Pro 2.1, bukan Omni Flash Image.', 'error');
     setPlanning(true); setBatchRunning(false); setPoses([]);
     try {
-      const planned = await planNoxbaiPoses(apiKey, noxbaiModel, image, count, scene);
+      const planned = await planNoxbaiPoses(noxbaiKey, noxbaiModel, image, count, scene);
       const next = planned.map((pose, index) => ({ ...pose, id: makeId(), index, status: 'queued', image: '', error: '' }));
       setPoses(next); setPlanning(false); setBatchRunning(true);
       // Nexabot's synchronous image endpoint is deliberately serialized to avoid
@@ -527,7 +527,7 @@ function ModulePose({ image, setImage, apiKey, noxbaiModel, toast, provider, set
   };
 
   const regenerate = async (pose) => {
-    if (!apiKey) return toast('Noxbai API Key tetap diperlukan untuk perencanaan pose.', 'error');
+    if (!noxbaiKey) return toast('Noxbai API Key tetap diperlukan untuk perencanaan pose.', 'error');
     if (provider !== 'gemini' && !providerStatus?.[provider]) return toast(`${PROVIDER_LABELS[provider] || provider} belum dipasang di Vercel Environment Variables.`, 'error');
     if (provider === 'nexrouter' && !model?.trim()) return toast('Masukkan ID model gambar NexRouter terlebih dahulu.', 'error');
     if (provider === 'replicate' && model !== 'black-forest-labs/flux-kontext-pro') return toast('Studio Pose membutuhkan FLUX Kontext Pro untuk memakai foto referensi.', 'error');
@@ -991,7 +991,7 @@ export default function App() {
 
           {activeTab === 'description' && <ModuleDescription image={descriptionImage} setImage={setDescriptionImage} prompt={descriptionPrompt} setPrompt={setDescriptionPrompt} apiKey={noxbaiKey} model={noxbaiModel} loading={descriptionLoading} setLoading={setDescriptionLoading} toast={addToast} sendToGenerate={sendToGenerate} />}
           {activeTab === 'generate' && <ModuleGenerate image={generateImageRef} setImage={setGenerateImageRef} prompt={generatePrompt} setPrompt={setGeneratePrompt} apiKey={geminiKey} toast={addToast} provider={imageProvider} setProvider={setImageProvider} model={imageModel} setModel={setImageModel} providerStatus={providerStatus} nexrouterModels={nexrouterModels} />}
-          {activeTab === 'pose' && <ModulePose image={poseImage} setImage={setPoseImage} apiKey={noxbaiKey} noxbaiModel={noxbaiModel} toast={addToast} provider={imageProvider} setProvider={setImageProvider} model={imageModel} setModel={setImageModel} providerStatus={providerStatus} nexrouterModels={nexrouterModels} />}
+          {activeTab === 'pose' && <ModulePose image={poseImage} setImage={setPoseImage} apiKey={geminiKey} noxbaiKey={noxbaiKey} noxbaiModel={noxbaiModel} toast={addToast} provider={imageProvider} setProvider={setImageProvider} model={imageModel} setModel={setImageModel} providerStatus={providerStatus} nexrouterModels={nexrouterModels} />}
           {activeTab === 'tts' && <ModuleTTS apiKey={geminiKey} noxbaiKey={noxbaiKey} noxbaiModel={noxbaiModel} elevenKey={elevenKey} toast={addToast} />}
           {activeTab === 'video' && <ModuleGenerateVideo providerStatus={providerStatus} health={nexabotHealth} setHealth={setNexabotHealth} toast={addToast} />}
 
