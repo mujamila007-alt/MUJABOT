@@ -17,7 +17,7 @@ export default async function handler(req, res) {
 
   try {
     const response = await fetch(BASE_URL + endpoint, {
-      method: 'GET' === (action === 'models' ? 'GET' : 'POST') ? 'GET' : 'POST',
+      method: action === 'models' ? 'GET' : 'POST',
       headers: { Authorization: 'Bearer ' + key, 'Content-Type': 'application/json' },
       ...(action === 'models' ? {} : { body: JSON.stringify({ model, messages, temperature: temperature ?? 0.5, max_tokens: max_tokens ?? 1400, stream: false }) }),
       signal: AbortSignal.timeout(55000),
