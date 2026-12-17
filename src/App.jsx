@@ -13,9 +13,12 @@ import {
 } from './lib/gemini.js';
 import { createObjectUrl, downloadBlob, pcmToWavBlob, revokeObjectUrl } from './lib/audio.js';
 import { compressReferenceImage as compressReferenceImageForVideo, generateImageWithProvider } from './lib/imageProviders.js';
+import { generateNoxbaiDescription, planNoxbaiPoses, generateNoxbaiScript, testNoxbaiKey } from './lib/noxbai.js';
 
 const STORAGE = {
   gemini: 'gemini_api_key',
+  noxbai: 'noxbai_api_key',
+  noxbaiModel: 'noxbai_model',
   eleven: 'elevenlabs_api_key',
   voices: 'elevenlabs_custom_voices',
   prefs: 'mujabot_preferences',
@@ -292,9 +295,13 @@ function UniversalImageInput({ image, onChange, title = 'Gambar referensi', desc
   );
 }
 
-function ApiSettingsModal({ open, onClose, geminiKey, elevenKey, onSave, toast, providerStatus = {}, nexabotHealth = {} }) {
+function ApiSettingsModal({ open, onClose, geminiKey, noxbaiKey, noxbaiModel, elevenKey, onSave, toast, providerStatus = {}, nexabotHealth = {} }) {
   const [gemini, setGemini] = useState(geminiKey);
   const [eleven, setEleven] = useState(elevenKey);
+  const [noxbai, setNoxbai] = useState(noxbaiKey);
+  const [noxbaiModelValue, setNoxbaiModelValue] = useState(noxbaiModel || 'deepseek-v4-flash-vision-exp');
+  const [showNoxbai, setShowNoxbai] = useState(false);
+  const [testNoxbai, setTestNoxbai] = useState('idle');
   const [showGemini, setShowGemini] = useState(false);
   const [showEleven, setShowEleven] = useState(false);
   const [testGemini, setTestGemini] = useState('idle');
@@ -302,22 +309,23 @@ function ApiSettingsModal({ open, onClose, geminiKey, elevenKey, onSave, toast, 
   const [busy, setBusy] = useState('');
 
   useEffect(() => {
-    if (open) { setGemini(geminiKey); setEleven(elevenKey); setTestGemini('idle'); setTestEleven('idle'); }
-  }, [open, geminiKey, elevenKey]);
+    if (open) { setGemini(geminiKey); setEleven(elevenKey); setNoxbai(noxbaiKey); setNoxbaiModelValue(noxbaiModel || 'deepseek-v4-flash-vision-exp'); setTestGemini('idle'); setTestEleven('idle'); setTestNoxbai('idle'); }
+  }, [open, geminiKey, elevenKey, noxbaiKey, noxbaiModel]);
 
   if (!open) return null;
 
   const test = async (which) => {
-    const key = which === 'gemini' ? gemini : eleven;
+    const key = which === 'gemini' ? gemini : which === 'noxbai' ? noxbai : eleven;
     setBusy(which);
-    if (which === 'gemini') setTestGemini('loading'); else setTestEleven('loading');
+    if (which === 'gemini') setTestGemini('loading'); else if (which === 'noxbai') setTestNoxbai('loading'); else setTestEleven('loading');
     try {
       if (which === 'gemini') await testGeminiKey(key);
+      else if (which === 'noxbai') await testNoxbaiKey(key);
       else await testElevenLabsKey(key);
-      if (which === 'gemini') setTestGemini('success'); else setTestEleven('success');
-      toast(`${which === 'gemini' ? 'Google Gemini' : 'ElevenLabs'} API Key berhasil diuji.`, 'success');
+      if (which === 'gemini') setTestGemini('success'); else if (which === 'noxbai') setTestNoxbai('success'); else setTestEleven('success');
+      toast(`${which === 'gemini' ? 'Google Gemini' : which === 'noxbai' ? 'Noxbai' : 'ElevenLabs'} API Key berhasil diuji.`, 'success');
     } catch (error) {
-      if (which === 'gemini') setTestGemini('error'); else setTestEleven('error');
+      if (which === 'gemini') setTestGemini('error'); else if (which === 'noxbai') setTestNoxbai('error'); else setTestEleven('error');
       toast(error.message || 'Tes API gagal.', 'error');
     } finally { setBusy(''); }
   };
@@ -339,6 +347,14 @@ function ApiSettingsModal({ open, onClose, geminiKey, elevenKey, onSave, toast, 
             <div className="mt-3 flex items-center justify-between gap-3"><p className="text-[11px] text-white/35">Dipakai untuk Deskripsi, Generate, Pose, dan Gemini TTS.</p><button onClick={() => test('gemini')} disabled={!gemini.trim() || busy !== ''} className="glass-button !rounded-xl !px-3 !py-2 !text-xs">{status(testGemini)} Tes koneksi</button></div>
           </div>
 
+          <div className="rounded-[22px] border border-sky-300/20 bg-sky-300/[.045] p-4 sm:p-5">
+            <div className="mb-3 flex items-center justify-between"><div className="flex items-center gap-2 font-bold"><span className="flex h-8 w-8 items-center justify-center rounded-xl bg-sky-400/10 text-sky-300"><Sparkles size={17} /></span> Noxbai AI Gateway</div><span className="text-[10px] font-semibold uppercase tracking-wider text-sky-200/60">OpenAI Compatible · Vision</span></div>
+            <div className="relative"><input type={showNoxbai ? 'text' : 'password'} value={noxbai} onChange={(e) => { setNoxbai(e.target.value); setTestNoxbai('idle'); }} placeholder="Masukkan Noxbai API Key" className="glass-input w-full rounded-2xl py-3 pl-4 pr-12 text-sm" autoComplete="off" /><button onClick={() => setShowNoxbai(!showNoxbai)} className="absolute right-3 top-1/2 -translate-y-1/2 rounded-lg p-1.5 text-white/40 hover:text-white" aria-label="Tampilkan Noxbai API Key">{showNoxbai ? <EyeOff size={16} /> : <Eye size={16} />}</button></div>
+            <label className="mt-3 block"><span className="mb-1.5 block text-[10px] font-semibold text-white/40">Model ID</span><input value={noxbaiModelValue} onChange={(e) => setNoxbaiModelValue(e.target.value)} placeholder="deepseek-v4-flash-vision-exp" className="glass-input w-full rounded-xl px-3 py-3 text-xs" /></label>
+            <div className="mt-3 flex items-center justify-between gap-3"><p className="text-[11px] text-white/35">Dipakai untuk analisis gambar, perencanaan pose, dan penulisan naskah. Default: DeepSeek V4 Flash Vision Exp.</p><button onClick={() => test('noxbai')} disabled={!noxbai.trim() || busy !== ''} className="glass-button !rounded-xl !px-3 !py-2 !text-xs">{status(testNoxbai)} Tes koneksi</button></div>
+            <p className="mt-2 text-[10px] leading-4 text-white/30">Koneksi diproksikan melalui server MUJABOT ke https://api.noxbai.xyz/v1. API Key tidak dikirim langsung ke provider dari browser.</p>
+          </div>
+
           <div className="rounded-[22px] border border-white/10 bg-black/20 p-4 sm:p-5">
             <div className="mb-3 flex items-center justify-between"><div className="flex items-center gap-2 font-bold"><span className="flex h-8 w-8 items-center justify-center rounded-xl bg-lime-400/10 text-lime-300"><AudioLines size={17} /></span> ElevenLabs</div><span className="text-[10px] font-semibold uppercase tracking-wider text-white/35">Voice · MP3</span></div>
             <div className="relative"><input type={showEleven ? 'text' : 'password'} value={eleven} onChange={(e) => { setEleven(e.target.value); setTestEleven('idle'); }} placeholder="Masukkan ElevenLabs API Key" className="glass-input w-full rounded-2xl py-3 pl-4 pr-12 text-sm" autoComplete="off" /><button onClick={() => setShowEleven(!showEleven)} className="absolute right-3 top-1/2 -translate-y-1/2 rounded-lg p-1.5 text-white/40 hover:text-white" aria-label="Tampilkan API Key">{showEleven ? <EyeOff size={16} /> : <Eye size={16} />}</button></div>
@@ -355,18 +371,18 @@ function ApiSettingsModal({ open, onClose, geminiKey, elevenKey, onSave, toast, 
 
         <div className="mt-4 rounded-2xl border border-amber-300/15 bg-amber-300/[.06] p-3.5 text-xs leading-5 text-amber-100/70"><div className="mb-1 flex items-center gap-2 font-bold text-amber-100/90"><ShieldCheck size={14} /> Catatan keamanan</div>Gemini dan ElevenLabs lama masih memakai key di browser sesuai versi awal. fal.ai dan Replicate memakai backend Vercel agar secret provider gambar tidak terlihat di browser. Untuk situs publik, batasi siapa yang boleh memakai aplikasi karena setiap generasi dapat mengurangi saldo API.</div>
 
-        <div className="mt-6 flex flex-col-reverse gap-2 sm:flex-row sm:justify-end"><button onClick={onClose} className="glass-button">Batal</button><button onClick={() => { onSave(gemini.trim(), eleven.trim()); onClose(); }} className="primary-button"><Check size={16} /> Simpan API Key</button></div>
+        <div className="mt-6 flex flex-col-reverse gap-2 sm:flex-row sm:justify-end"><button onClick={onClose} className="glass-button">Batal</button><button onClick={() => { onSave(gemini.trim(), noxbai.trim(), noxbaiModelValue.trim(), eleven.trim()); onClose(); }} className="primary-button"><Check size={16} /> Simpan API Key</button></div>
       </div>
     </div>
   );
 }
 
-function ModuleDescription({ image, setImage, prompt, setPrompt, apiKey, loading, setLoading, toast, sendToGenerate }) {
+function ModuleDescription({ image, setImage, prompt, setPrompt, apiKey, model, loading, setLoading, toast, sendToGenerate }) {
   const run = async () => {
     if (!image) return toast('Masukkan gambar referensi terlebih dahulu.', 'error');
-    if (!apiKey) return toast('Masukkan Gemini API Key melalui API Settings.', 'error');
+    if (!apiKey) return toast('Masukkan Noxbai API Key melalui API Settings.', 'error');
     setLoading(true);
-    try { setPrompt(await generateDescription(apiKey, image)); toast('Deskripsi visual berhasil dibuat.'); }
+    try { setPrompt(await generateNoxbaiDescription(apiKey, model, image)); toast('Deskripsi visual berhasil dibuat.'); }
     catch (error) { toast(error.message || 'Gagal membuat deskripsi.', 'error'); }
     finally { setLoading(false); }
   };
@@ -450,7 +466,7 @@ function ModuleGenerate({ image, setImage, prompt, setPrompt, apiKey, toast, pro
   );
 }
 
-function ModulePose({ image, setImage, apiKey, toast, provider, setProvider, model, setModel, providerStatus, nexrouterModels }) {
+function ModulePose({ image, setImage, apiKey, noxbaiModel, toast, provider, setProvider, model, setModel, providerStatus, nexrouterModels }) {
   const [count, setCount] = useState(4);
   const [scene, setScene] = useState('');
   const [planning, setPlanning] = useState(false);
@@ -486,7 +502,7 @@ function ModulePose({ image, setImage, apiKey, toast, provider, setProvider, mod
 
   const startStudio = async () => {
     if (!image) return toast('Masukkan gambar referensi terlebih dahulu.', 'error');
-    if (!apiKey) return toast('Gemini API Key tetap diperlukan untuk merencanakan variasi pose. Isi melalui API Settings.', 'error');
+    if (!apiKey) return toast('Noxbai API Key diperlukan untuk merencanakan variasi pose. Isi melalui API Settings.', 'error');
     if (provider !== 'gemini' && !providerStatus?.[provider]) return toast(`${PROVIDER_LABELS[provider] || provider} belum dipasang di Vercel Environment Variables.`, 'error');
     if (provider === 'nexrouter' && !model?.trim()) return toast('Masukkan ID model gambar NexRouter terlebih dahulu.', 'error');
     if (provider === 'replicate' && model !== 'black-forest-labs/flux-kontext-pro') return toast('Studio Pose membutuhkan model image-to-image. Pilih FLUX Kontext Pro di Replicate.', 'error');
@@ -494,7 +510,7 @@ function ModulePose({ image, setImage, apiKey, toast, provider, setProvider, mod
     if (provider === 'nexabot' && model !== 'nano_banana_pro_2_1') return toast('Studio Pose membutuhkan foto referensi. Pilih Nano Banana Pro 2.1, bukan Omni Flash Image.', 'error');
     setPlanning(true); setBatchRunning(false); setPoses([]);
     try {
-      const planned = await planPoses(apiKey, image, count, scene);
+      const planned = await planNoxbaiPoses(apiKey, noxbaiModel, image, count, scene);
       const next = planned.map((pose, index) => ({ ...pose, id: makeId(), index, status: 'queued', image: '', error: '' }));
       setPoses(next); setPlanning(false); setBatchRunning(true);
       // Nexabot's synchronous image endpoint is deliberately serialized to avoid
@@ -511,7 +527,7 @@ function ModulePose({ image, setImage, apiKey, toast, provider, setProvider, mod
   };
 
   const regenerate = async (pose) => {
-    if (!apiKey) return toast('Gemini API Key tetap diperlukan untuk perencanaan pose.', 'error');
+    if (!apiKey) return toast('Noxbai API Key tetap diperlukan untuk perencanaan pose.', 'error');
     if (provider !== 'gemini' && !providerStatus?.[provider]) return toast(`${PROVIDER_LABELS[provider] || provider} belum dipasang di Vercel Environment Variables.`, 'error');
     if (provider === 'nexrouter' && !model?.trim()) return toast('Masukkan ID model gambar NexRouter terlebih dahulu.', 'error');
     if (provider === 'replicate' && model !== 'black-forest-labs/flux-kontext-pro') return toast('Studio Pose membutuhkan FLUX Kontext Pro untuk memakai foto referensi.', 'error');
@@ -778,7 +794,7 @@ function ModuleGenerateVideo({ providerStatus = {}, health = {}, setHealth, toas
   );
 }
 
-function ModuleTTS({ apiKey, elevenKey, toast }) {
+function ModuleTTS({ apiKey, noxbaiKey, noxbaiModel, elevenKey, toast }) {
   const savedTtsPrefs = safeJson('mujabot_tts_preferences', {});
   const [engine, setEngine] = useState(savedTtsPrefs.engine || 'gemini');
   const [script, setScript] = useState('Selamat datang di MUJABOT. Ruang kreatif untuk mengubah ide, gambar, dan kata menjadi karya yang lebih hidup.');
@@ -819,10 +835,10 @@ function ModuleTTS({ apiKey, elevenKey, toast }) {
   };
 
   const autoWrite = async () => {
-    if (!apiKey) return toast('Masukkan Gemini API Key melalui API Settings.', 'error');
+    if (!noxbaiKey) return toast('Masukkan Noxbai API Key melalui API Settings.', 'error');
     if (!topic.trim()) return toast('Masukkan topik atau kata kunci untuk naskah.', 'error');
     setWriting(true);
-    try { setScript(await generateAutoScript(apiKey, topic)); toast('Naskah voice-over berhasil dibuat.'); }
+    try { setScript(await generateNoxbaiScript(noxbaiKey, noxbaiModel, topic)); toast('Naskah voice-over berhasil dibuat.'); }
     catch (error) { toast(error.message || 'Gagal menulis naskah.', 'error'); }
     finally { setWriting(false); }
   };
@@ -894,6 +910,8 @@ export default function App() {
   const [sidebarOpen, setSidebarOpen] = useState(false);
   const [settingsOpen, setSettingsOpen] = useState(false);
   const [geminiKey, setGeminiKey] = useState(() => readStorage(STORAGE.gemini));
+  const [noxbaiKey, setNoxbaiKey] = useState(() => readStorage(STORAGE.noxbai));
+  const [noxbaiModel, setNoxbaiModel] = useState(() => readStorage(STORAGE.noxbaiModel, 'deepseek-v4-flash-vision-exp'));
   const [elevenKey, setElevenKey] = useState(() => readStorage(STORAGE.eleven));
   const [toasts, setToasts] = useState([]);
   const [preferences, setPreferences] = useState(() => safeJson(STORAGE.prefs, { imageProvider: 'fal', imageModel: 'blackforestlabs/flux-3/klein' }));
@@ -931,9 +949,9 @@ export default function App() {
     return () => { active = false; };
   }, []);
 
-  const saveKeys = (gemini, eleven) => {
-    setGeminiKey(gemini); setElevenKey(eleven);
-    writeStorage(STORAGE.gemini, gemini); writeStorage(STORAGE.eleven, eleven);
+  const saveKeys = (gemini, noxbai, model, eleven) => {
+    setGeminiKey(gemini); setNoxbaiKey(noxbai); setNoxbaiModel(model || 'deepseek-v4-flash-vision-exp'); setElevenKey(eleven);
+    writeStorage(STORAGE.gemini, gemini); writeStorage(STORAGE.noxbai, noxbai); writeStorage(STORAGE.noxbaiModel, model || 'deepseek-v4-flash-vision-exp'); writeStorage(STORAGE.eleven, eleven);
     addToast('Pengaturan API berhasil disimpan.');
   };
 
@@ -971,17 +989,17 @@ export default function App() {
 
           <header className="mb-7 flex flex-col gap-4 sm:flex-row sm:items-end sm:justify-between"><div><div className="mb-2 flex items-center gap-2 text-[10px] font-extrabold uppercase tracking-[.24em] text-emerald-300/75"><span className="h-1.5 w-1.5 rounded-full bg-lime-300 shadow-[0_0_12px_rgba(163,230,53,.8)]" /> MUJABOT CREATIVE WORKSPACE</div><h1 className="font-display text-3xl font-bold tracking-tight text-white sm:text-[38px]">{activeItem.label}</h1><p className="mt-1.5 text-sm text-white/45">{activeTab === 'description' ? 'Ubah gambar referensi menjadi deskripsi visual yang detail.' : activeTab === 'generate' ? 'Pilih fal.ai, Replicate, Hugging Face, NexRouter, Nexabot, atau Gemini untuk membuat visual.' : activeTab === 'pose' ? 'Eksplorasi pose dan sudut kamera dalam satu sesi.' : activeTab === 'tts' ? 'Bangun voice-over dari teks dengan dua mesin suara AI.' : 'Buat video AI dengan Nexabot, pantau job ID, preview, dan unduh hasil.'}</p></div><div className="flex items-center gap-2 self-start rounded-full border border-white/10 bg-white/[.035] px-3 py-2 text-[10px] font-semibold text-white/45 sm:self-auto"><span className="h-1.5 w-1.5 rounded-full bg-emerald-300 shadow-[0_0_9px_rgba(52,211,153,.9)]" /> WORKSPACE READY <span className="mx-1 text-white/15">/</span> <span className="text-emerald-100/70">{activeTab.toUpperCase()}</span></div></header>
 
-          {activeTab === 'description' && <ModuleDescription image={descriptionImage} setImage={setDescriptionImage} prompt={descriptionPrompt} setPrompt={setDescriptionPrompt} apiKey={geminiKey} loading={descriptionLoading} setLoading={setDescriptionLoading} toast={addToast} sendToGenerate={sendToGenerate} />}
+          {activeTab === 'description' && <ModuleDescription image={descriptionImage} setImage={setDescriptionImage} prompt={descriptionPrompt} setPrompt={setDescriptionPrompt} apiKey={noxbaiKey} model={noxbaiModel} loading={descriptionLoading} setLoading={setDescriptionLoading} toast={addToast} sendToGenerate={sendToGenerate} />}
           {activeTab === 'generate' && <ModuleGenerate image={generateImageRef} setImage={setGenerateImageRef} prompt={generatePrompt} setPrompt={setGeneratePrompt} apiKey={geminiKey} toast={addToast} provider={imageProvider} setProvider={setImageProvider} model={imageModel} setModel={setImageModel} providerStatus={providerStatus} nexrouterModels={nexrouterModels} />}
-          {activeTab === 'pose' && <ModulePose image={poseImage} setImage={setPoseImage} apiKey={geminiKey} toast={addToast} provider={imageProvider} setProvider={setImageProvider} model={imageModel} setModel={setImageModel} providerStatus={providerStatus} nexrouterModels={nexrouterModels} />}
-          {activeTab === 'tts' && <ModuleTTS apiKey={geminiKey} elevenKey={elevenKey} toast={addToast} />}
+          {activeTab === 'pose' && <ModulePose image={poseImage} setImage={setPoseImage} apiKey={noxbaiKey} noxbaiModel={noxbaiModel} toast={addToast} provider={imageProvider} setProvider={setImageProvider} model={imageModel} setModel={setImageModel} providerStatus={providerStatus} nexrouterModels={nexrouterModels} />}
+          {activeTab === 'tts' && <ModuleTTS apiKey={geminiKey} noxbaiKey={noxbaiKey} noxbaiModel={noxbaiModel} elevenKey={elevenKey} toast={addToast} />}
           {activeTab === 'video' && <ModuleGenerateVideo providerStatus={providerStatus} health={nexabotHealth} setHealth={setNexabotHealth} toast={addToast} />}
 
           <footer className="mt-8 flex flex-col gap-2 border-t border-white/[.07] pt-4 text-[10px] text-white/25 sm:flex-row sm:items-center sm:justify-between"><span>© {new Date().getFullYear()} MUJABOT · Mujahiid | MujaBot</span><span>Multi-provider image · NexRouter · Nexabot · Secure Vercel API</span></footer>
         </main>
       </div>
 
-      <ApiSettingsModal open={settingsOpen} onClose={() => setSettingsOpen(false)} geminiKey={geminiKey} elevenKey={elevenKey} onSave={saveKeys} toast={addToast} providerStatus={providerStatus} nexabotHealth={nexabotHealth} />
+      <ApiSettingsModal open={settingsOpen} onClose={() => setSettingsOpen(false)} geminiKey={geminiKey} noxbaiKey={noxbaiKey} noxbaiModel={noxbaiModel} elevenKey={elevenKey} onSave={saveKeys} toast={addToast} providerStatus={providerStatus} nexabotHealth={nexabotHealth} />
       <ToastStack toasts={toasts} removeToast={(id) => setToasts((current) => current.filter((toast) => toast.id !== id))} />
     </div>
   );
