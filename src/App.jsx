@@ -302,6 +302,7 @@ function ApiSettingsModal({ open, onClose, geminiKey, noxbaiKey, noxbaiModel, el
   const [noxbaiModelValue, setNoxbaiModelValue] = useState(noxbaiModel || 'deepseek-v4-flash-vision-exp');
   const [showNoxbai, setShowNoxbai] = useState(false);
   const [testNoxbai, setTestNoxbai] = useState('idle');
+  const [noxbaiModels, setNoxbaiModels] = useState([]);
   const [showGemini, setShowGemini] = useState(false);
   const [showEleven, setShowEleven] = useState(false);
   const [testGemini, setTestGemini] = useState('idle');
@@ -320,7 +321,7 @@ function ApiSettingsModal({ open, onClose, geminiKey, noxbaiKey, noxbaiModel, el
     if (which === 'gemini') setTestGemini('loading'); else if (which === 'noxbai') setTestNoxbai('loading'); else setTestEleven('loading');
     try {
       if (which === 'gemini') await testGeminiKey(key);
-      else if (which === 'noxbai') await testNoxbaiKey(key);
+      else if (which === 'noxbai') { const models = await testNoxbaiKey(key); setNoxbaiModels(models.map((item) => item?.id).filter(Boolean)); }
       else await testElevenLabsKey(key);
       if (which === 'gemini') setTestGemini('success'); else if (which === 'noxbai') setTestNoxbai('success'); else setTestEleven('success');
       toast(`${which === 'gemini' ? 'Google Gemini' : which === 'noxbai' ? 'Noxbai' : 'ElevenLabs'} API Key berhasil diuji.`, 'success');
@@ -350,9 +351,9 @@ function ApiSettingsModal({ open, onClose, geminiKey, noxbaiKey, noxbaiModel, el
           <div className="rounded-[22px] border border-sky-300/20 bg-sky-300/[.045] p-4 sm:p-5">
             <div className="mb-3 flex items-center justify-between"><div className="flex items-center gap-2 font-bold"><span className="flex h-8 w-8 items-center justify-center rounded-xl bg-sky-400/10 text-sky-300"><Sparkles size={17} /></span> Noxbai AI Gateway</div><span className="text-[10px] font-semibold uppercase tracking-wider text-sky-200/60">OpenAI Compatible · Vision</span></div>
             <div className="relative"><input type={showNoxbai ? 'text' : 'password'} value={noxbai} onChange={(e) => { setNoxbai(e.target.value); setTestNoxbai('idle'); }} placeholder="Masukkan Noxbai API Key" className="glass-input w-full rounded-2xl py-3 pl-4 pr-12 text-sm" autoComplete="off" /><button onClick={() => setShowNoxbai(!showNoxbai)} className="absolute right-3 top-1/2 -translate-y-1/2 rounded-lg p-1.5 text-white/40 hover:text-white" aria-label="Tampilkan Noxbai API Key">{showNoxbai ? <EyeOff size={16} /> : <Eye size={16} />}</button></div>
-            <label className="mt-3 block"><span className="mb-1.5 block text-[10px] font-semibold text-white/40">Model ID</span><input value={noxbaiModelValue} onChange={(e) => setNoxbaiModelValue(e.target.value)} placeholder="deepseek-v4-flash-vision-exp" className="glass-input w-full rounded-xl px-3 py-3 text-xs" /></label>
-            <div className="mt-3 flex items-center justify-between gap-3"><p className="text-[11px] text-white/35">Dipakai untuk analisis gambar, perencanaan pose, dan penulisan naskah. Default: DeepSeek V4 Flash Vision Exp.</p><button onClick={() => test('noxbai')} disabled={!noxbai.trim() || busy !== ''} className="glass-button !rounded-xl !px-3 !py-2 !text-xs">{status(testNoxbai)} Tes koneksi</button></div>
-            <p className="mt-2 text-[10px] leading-4 text-white/30">Koneksi diproksikan melalui server MUJABOT ke https://api.noxbai.xyz/v1. API Key tidak dikirim langsung ke provider dari browser.</p>
+            <label className="mt-3 block"><span className="mb-1.5 block text-[10px] font-semibold text-white/40">Model ID</span><input list="mujabot-noxbai-models" value={noxbaiModelValue} onChange={(e) => setNoxbaiModelValue(e.target.value)} placeholder="deepseek-v4-flash-vision-exp" className="glass-input w-full rounded-xl px-3 py-3 text-xs" /><datalist id="mujabot-noxbai-models">{noxbaiModels.map((id) => <option key={id} value={id} />)}</datalist></label>
+            <div className="mt-3 flex items-center justify-between gap-3"><p className="text-[11px] text-white/35">Model katalog: {noxbaiModels.length || 0} tersedia setelah tes koneksi. Dipakai untuk analisis gambar, perencanaan pose, dan penulisan naskah.</p><button onClick={() => test('noxbai')} disabled={!noxbai.trim() || busy !== ''} className="glass-button !rounded-xl !px-3 !py-2 !text-xs">{status(testNoxbai)} Tes koneksi</button></div>
+            <p className="mt-2 text-[10px] leading-4 text-white/30">Koneksi diproksikan melalui server MUJABOT ke https://api.noxbai.xyz/v1. Key disimpan pada penyimpanan browser akun ini dan dikirim ke endpoint MUJABOT saat dipakai.</p>
           </div>
 
           <div className="rounded-[22px] border border-white/10 bg-black/20 p-4 sm:p-5">
